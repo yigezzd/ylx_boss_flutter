@@ -58,12 +58,14 @@ class _MemberDetailPageState extends State<MemberDetailPage> {
 
         final set = results[2]['data'];
         if (set is List) {
+          // 会员地区 viparea 属于系统字段，只按 status 控制启用，其余自定义字段保持原有过滤
           _textOrDate = set
               .cast<Map<String, dynamic>>()
-              .where((it) =>
-                  _toInt(it['coltype']) == 1 &&
-                  _toInt(it['status']) == 1 &&
-                  _toInt(it['onlinestatus']) == 1)
+              .where((it) => it['extracolumn']?.toString() == 'viparea'
+                  ? _toInt(it['status']) == 1
+                  : _toInt(it['coltype']) == 1 &&
+                      _toInt(it['status']) == 1 &&
+                      _toInt(it['onlinestatus']) == 1)
               .toList();
         }
         _loading = false;
@@ -384,6 +386,8 @@ class _MemberDetailPageState extends State<MemberDetailPage> {
       child: Column(
         children: [
           _buildInfoRow('累计消费额', MathUtils.formatDecimal(3, _vipInfo['allsalemoney'])),
+          // 会员密码脱敏展示（对齐 PC vipEdit 按长度显示星号）
+          _buildInfoRow('会员密码', '*' * (_vipInfo['password'] ?? '').toString().length),
           _buildInfoRow('会员生日', birthday),
           _buildInfoRow('未销日期', _timeSplice(_vipInfo['lastsaledate'])),
           _buildInfoRow('联系地址', _vipInfo['address']?.toString() ?? ''),

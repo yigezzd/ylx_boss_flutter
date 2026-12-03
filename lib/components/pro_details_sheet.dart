@@ -268,6 +268,7 @@ class _ProDetailsSheetState extends State<ProDetailsSheet> {
       'productid': productid,
       'bsid': widget.storeid,
       'itemtype': _item['itemtype']?.toString() ?? '',
+      'searchstopflag': 0,
       'packageflag': _item['packageflag']?.toString() ?? '',
       'specflag': _item['specflag']?.toString() ?? '',
       'is_page': 1,

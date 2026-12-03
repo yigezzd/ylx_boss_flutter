@@ -186,6 +186,7 @@ class _PrepackDetailSheetState extends State<PrepackDetailSheet> {
       params: {
         'productid': _item['productid']?.toString() ?? '',
         'bsid': widget.storeid,
+        'searchstopflag': 0,
         'itemtype': 1,
         'packageflag': 1,
         'cond': '',
@@ -220,6 +221,7 @@ class _PrepackDetailSheetState extends State<PrepackDetailSheet> {
       params: {
         'productid': _item['productid']?.toString() ?? '',
         'bsid': widget.storeid,
+        'searchstopflag': 0,
         'specflag': 1,
         'cond': '',
         'is_page': 1,

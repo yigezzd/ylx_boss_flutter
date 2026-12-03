@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_deer/net/http_api.dart';
 import 'package:flutter_deer/net/http_helper.dart';
 import 'package:flutter_deer/pages/business/members/basic/pay.dart';
 import 'package:flutter_deer/util/math_utils.dart';
 import 'package:flutter_deer/util/permission_utils.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
+import 'package:flutter_deer/widgets/area_cascader_sheet.dart';
 import 'package:flutter_deer/widgets/common_select_sheet.dart';
 import 'package:flutter_deer/widgets/date_picker_sheet.dart';
 
@@ -64,6 +66,7 @@ class _MemberAddPageState extends State<MemberAddPage> {
   final TextEditingController _vipnoController = TextEditingController();
   final TextEditingController _vipnameController = TextEditingController();
   final TextEditingController _mobileController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
   final TextEditingController _idcardController = TextEditingController();
   final TextEditingController _addressController = TextEditingController();
 
@@ -91,6 +94,7 @@ class _MemberAddPageState extends State<MemberAddPage> {
     _vipnoController.dispose();
     _vipnameController.dispose();
     _mobileController.dispose();
+    _passwordController.dispose();
     _idcardController.dispose();
     _addressController.dispose();
     for (final c in _extraControllers.values) {
@@ -142,6 +146,7 @@ class _MemberAddPageState extends State<MemberAddPage> {
       'viptype': 1,
       'additionalcardflag': 0,
       'parentcardid': '1',
+      'viparea': '',
     });
   }
 
@@ -175,6 +180,7 @@ class _MemberAddPageState extends State<MemberAddPage> {
         _vipnoController.text = _vipInfo['vipno']?.toString() ?? '';
         _vipnameController.text = _vipInfo['vipname']?.toString() ?? '';
         _mobileController.text = _vipInfo['mobile']?.toString() ?? '';
+        _passwordController.text = _vipInfo['password']?.toString() ?? '';
         _idcardController.text = _vipInfo['idcardno']?.toString() ?? '';
         _addressController.text = _vipInfo['address']?.toString() ?? '';
         _syncExtraControllers();
@@ -290,18 +296,22 @@ class _MemberAddPageState extends State<MemberAddPage> {
       if (!mounted) return;
       setState(() {
         _vipFileSetList = list.cast<Map<String, dynamic>>();
+        // 会员地区 viparea 属于系统字段，只按 status 控制启用，其余自定义字段保持原有过滤
         _textOrDate = _vipFileSetList
-            .where((it) =>
-                _toInt(it['coltype']) == 1 &&
-                _toInt(it['status']) == 1 &&
-                _toInt(it['onlinestatus']) == 1)
+            .where((it) => it['extracolumn']?.toString() == 'viparea'
+                ? _toInt(it['status']) == 1
+                : _toInt(it['coltype']) == 1 &&
+                    _toInt(it['status']) == 1 &&
+                    _toInt(it['onlinestatus']) == 1)
             .toList();
-        // 必填规则：notnull==1 && status==1 && onlinestatus==1
+        // 必填规则：viparea 仅按 notnull && status；其余字段再加 onlinestatus
         for (final item in _vipFileSetList) {
-          if (_toInt(item['notnull']) == 1 &&
+          final column = item['extracolumn']?.toString() ?? '';
+          final isVipArea = column == 'viparea';
+          final required = _toInt(item['notnull']) == 1 &&
               _toInt(item['status']) == 1 &&
-              _toInt(item['onlinestatus']) == 1) {
-            final column = item['extracolumn']?.toString() ?? '';
+              (isVipArea || _toInt(item['onlinestatus']) == 1);
+          if (required) {
             _rules[column] = item['title']?.toString() ?? item['extratext']?.toString() ?? column;
           }
         }
@@ -317,6 +327,10 @@ class _MemberAddPageState extends State<MemberAddPage> {
     for (final item in _textOrDate) {
       if (_toInt(item['columntype']) != 1) continue;
       final column = item['extracolumn']?.toString() ?? '';
+      // viparea 由地区选择器维护，避免空文本控制器在保存时覆盖已选值
+      if (column == 'viparea') {
+        continue;
+      }
       final value = _vipInfo[column]?.toString() ?? '';
       final existing = _extraControllers[column];
       if (existing == null) {
@@ -685,6 +699,17 @@ class _MemberAddPageState extends State<MemberAddPage> {
                       onChanged: (v) => _vipInfo['mobile'] = v,
                       onEditingComplete: _onMobileBlur,
                     ),
+                    // 会员密码（对齐 PC：选填、20 位、字符集掩码、明文传输）
+                    _buildInputRow(
+                      label: '会员密码',
+                      controller: _passwordController,
+                      onChanged: (v) => _vipInfo['password'] = v,
+                      inputFormatters: [
+                        LengthLimitingTextInputFormatter(20),
+                        FilteringTextInputFormatter.allow(
+                            RegExp(r'[a-zA-Z0-9!@#$%^&*()_+{}\[\]:;<>,.?~\\/-]')),
+                      ],
+                    ),
                     // 会员生日
                     _buildBirthdayRow(),
                     // 身份证号
@@ -818,10 +843,11 @@ class _MemberAddPageState extends State<MemberAddPage> {
     required String value,
     required VoidCallback onTap,
     bool required = false,
+    bool enabled = true,
   }) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: onTap,
+      onTap: enabled ? onTap : null,
       child: _buildRowShell(
         label: label,
         required: required,
@@ -835,7 +861,9 @@ class _MemberAddPageState extends State<MemberAddPage> {
                 textAlign: TextAlign.right,
                 style: TextStyle(
                   fontSize: 15,
-                  color: value == '请选择' ? const Color(0xFF999999) : const Color(0xFF333333),
+                  color: !enabled
+                      ? const Color(0xFF999999)
+                      : (value == '请选择' ? const Color(0xFF999999) : const Color(0xFF333333)),
                 ),
               ),
             ),
@@ -855,6 +883,7 @@ class _MemberAddPageState extends State<MemberAddPage> {
     TextInputType keyboardType = TextInputType.text,
     ValueChanged<String>? onChanged,
     VoidCallback? onEditingComplete,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return _buildRowShell(
       label: label,
@@ -862,6 +891,7 @@ class _MemberAddPageState extends State<MemberAddPage> {
         controller: controller,
         enabled: enabled,
         keyboardType: keyboardType,
+        inputFormatters: inputFormatters,
         onChanged: onChanged,
         onEditingComplete: () {
           FocusScope.of(context).unfocus();
@@ -1033,11 +1063,27 @@ class _MemberAddPageState extends State<MemberAddPage> {
     );
   }
 
-  /// 自定义扩展字段行（对齐 Vue textORdate：columntype 1=文本 2=日期）
+  /// 自定义扩展字段行（对齐 Vue textORdate：columntype 1=文本 2=日期，viparea=省市区）
   Widget _buildExtraRow(Map<String, dynamic> item) {
     final column = item['extracolumn']?.toString() ?? '';
     final title = '${item['title']?.toString() ?? item['extratext']?.toString() ?? ''}：';
     final required = _rules.containsKey(column);
+    if (column == 'viparea') {
+      final value = (_vipInfo[column] ?? '').toString();
+      final enabled = !_isRules(column);
+      return _buildSelectRow(
+        label: title,
+        required: required,
+        enabled: enabled,
+        value: value.isEmpty ? '请选择' : value,
+        onTap: () async {
+          final picked = await showAreaCascader(context, initial: value);
+          if (picked != null && picked.isNotEmpty && mounted) {
+            setState(() => _vipInfo[column] = picked);
+          }
+        },
+      );
+    }
     if (_toInt(item['columntype']) == 2) {
       final value = (_vipInfo[column] ?? '').toString();
       return _buildSelectRow(

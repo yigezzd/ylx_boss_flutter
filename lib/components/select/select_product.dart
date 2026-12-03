@@ -42,6 +42,7 @@ class SelectProductPage extends StatefulWidget {
     this.sizeUseIncounterid = false,
     this.apiUrl,
     this.unitMatch = false,
+    this.sizeSelectable = true,
   });
   final int? storeid;
   final String? counterid;
@@ -114,6 +115,11 @@ class SelectProductPage extends StatefulWidget {
   /// 包装单位匹配开关（对齐小程序 selectProduct.vue 的 unitmatch）：
   /// 开启后已选/回显按 productid+unitonlyid 复合键匹配，避免同一商品的其他包装单位被误标为已选
   final bool unitMatch;
+
+  /// 商品详情抽屉是否允许切换规格（默认允许）。
+  /// 采购单据打开选品页时传 false（与单据页 _sizeCanSelect、小程序 sizeDisabled 一致），
+  /// 规格行仅展示文本，不显示右箭头
+  final bool sizeSelectable;
 
   @override
   State<SelectProductPage> createState() => _SelectProductPageState();
@@ -669,6 +675,7 @@ class _SelectProductPageState extends State<SelectProductPage> {
       'pfpriceflag': 1,
       'needbatchflag': 1,
       'itemstatus': '1,2',
+      'searchstopflag': 0,
       'is_page': 1,
     };
     if (type == 'size') {
@@ -700,6 +707,7 @@ class _SelectProductPageState extends State<SelectProductPage> {
       'productid': productid,
       'bsid': (widget.storeid ?? '').toString(),
       'itemtype': item['itemtype']?.toString() ?? '',
+      'searchstopflag': 0,
       'packageflag': item['packageflag']?.toString() ?? '',
       'specflag': item['specflag']?.toString() ?? '',
       if (withStock) ...{
@@ -802,6 +810,7 @@ class _SelectProductPageState extends State<SelectProductPage> {
       'pfpriceflag': 1,
       'needbatchflag': 1,
       'itemstatus': '1,2',
+      'searchstopflag': 0,
       'is_page': 1,
       'counterid': mergData['counterid']?.toString() ?? '',
     };
@@ -1026,9 +1035,10 @@ class _SelectProductPageState extends State<SelectProductPage> {
                     final bool unitCanSelect = cgpriceflag
                         ? (productid.isNotEmpty && sizeonlyid.isEmpty)
                         : (packageflag == '1');
-                    final bool sizeCanSelect = cgpriceflag
-                        ? (specflag == '1' && unitonlyid.isEmpty)
-                        : (specflag == '1' && unitonlyid.isEmpty);
+                    // 采购单据（sizeSelectable=false）暂不启用规格选择器，仅展示规格文本；
+                    // 其余模块保持 specflag==1 且未选包装单位时可切换
+                    final bool sizeCanSelect =
+                        widget.sizeSelectable && specflag == '1' && unitonlyid.isEmpty;
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -1125,7 +1135,10 @@ class _SelectProductPageState extends State<SelectProductPage> {
                                 const SizedBox(height: 12),
                                 // 规格（对齐 Vue proDetails.vue size 字段）
                                 _buildSelectField(
-                                    '规格', currentSize.isNotEmpty ? currentSize : '请选择',
+                                    '规格',
+                                    currentSize.isNotEmpty
+                                        ? currentSize
+                                        : (sizeCanSelect ? '请选择' : '-'),
                                     onTap: sizeCanSelect
                                         ? () async {
                                             final result = await _showExtendOptions('size', item);

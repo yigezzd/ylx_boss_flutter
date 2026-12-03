@@ -349,6 +349,8 @@ class _WmsLocationEditPageState extends State<WmsLocationEditPage> {
             'stockflag': 1,
             'storeid': _storeId,
             'itemstatus': '1,2',
+            // 商品状态过滤：与 itemstatus 同时传递，带出正常(1)/新品(2)/停购(4)，与 PC 商品弹窗口径一致
+            'itemstatusin': '1,2,4',
             if (_counterType.isNotEmpty) 'memorytype': _counterType,
           },
           // 单选：点击即选中，确认后回传数组

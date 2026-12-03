@@ -1333,6 +1333,7 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
       'pfpriceflag': 1,
       'needbatchflag': 1,
       'itemstatus': '1,2',
+      'searchstopflag': 0,
       'is_page': 1,
     };
     if (type == 'size') {

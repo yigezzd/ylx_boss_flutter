@@ -21,6 +21,7 @@ import 'package:flutter_deer/util/math_utils.dart';
 import 'package:flutter_deer/util/not_master_product_utils.dart';
 import 'package:flutter_deer/util/permission_utils.dart';
 import 'package:flutter_deer/util/product_unit_utils.dart';
+import 'package:flutter_deer/util/spec_product_utils.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
 import 'package:flutter_deer/widgets/boss_svg_icon.dart';
 import 'package:flutter_deer/widgets/load_image.dart';
@@ -564,7 +565,7 @@ class _PurchaseCgorderAddPageState extends State<PurchaseCgorderAddPage>
     }
 
     params['billqty'] = totalQty;
-    params['billamt'] = MathUtils.roundTo(totalAmt);
+    params['billamt'] = MathUtils.formatDecimalNum(3, totalAmt);
     params['detaillist'] = detaillist;
     params['remark'] = _remarkController.text.trim();
     params['supname'] = _supController.text.trim();
@@ -913,7 +914,7 @@ class _PurchaseCgorderAddPageState extends State<PurchaseCgorderAddPage>
       'fileLists': _fileLists,
     };
     params['billqty'] = totalQty;
-    params['billamt'] = MathUtils.roundTo(totalAmt);
+    params['billamt'] = MathUtils.formatDecimalNum(3, totalAmt);
     params['detaillist'] = detaillist;
     params['remark'] = _remarkController.text.trim();
     params['supname'] = _supController.text.trim();
@@ -1099,6 +1100,11 @@ class _PurchaseCgorderAddPageState extends State<PurchaseCgorderAddPage>
         final list = (data is Map<String, dynamic> ? data['list'] : null) as List? ?? [];
         if (list.isNotEmpty) {
           final prod = list.first as Map<String, dynamic>;
+          // 采购单据限制录入可选规格商品（对齐 PC 端）：语音命中的可选规格商品不录入，主规格可正常录入
+          if (isOptionalSpecProduct(prod)) {
+            unmatched.add('$name（规格商品不支持录入）');
+            continue;
+          }
           setState(() {
             final qtyVal = double.tryParse((item['quantity'] ?? 1).toString()) ?? 1;
             final pn = double.tryParse(prod['packagenum']?.toString() ?? '') ?? 1;
@@ -1216,6 +1222,12 @@ class _PurchaseCgorderAddPageState extends State<PurchaseCgorderAddPage>
           return;
         }
         final prod = primary ?? list.first as Map<String, dynamic>;
+        // 采购单据限制扫描录入可选规格商品（对齐 PC 端）：仅多规格且已指定规格行才拦截，主规格可正常录入
+        final specSizeid = (prod['sizeonlyid'] ?? '').toString().trim();
+        if (prod['specflag']?.toString() == '1' && specSizeid.isNotEmpty && specSizeid != '0') {
+          Toast.show('规格商品不支持扫描录入');
+          return;
+        }
         final String prodid = prod['prodid']?.toString() ?? prod['productid']?.toString() ?? '';
         // 复合去重键对齐后台 ROW_KEYS：productid + unitonlyid + sizeonlyid
         final String unitonlyid = prod['unitonlyid']?.toString() ?? '';
@@ -1679,6 +1691,8 @@ class _PurchaseCgorderAddPageState extends State<PurchaseCgorderAddPage>
           counterid: '',
           billsupid: _supid,
           mergData: _buildMergData(),
+          // 采购单据：选品详情禁用规格选择器，仅展示规格文本（与单据页 _sizeCanSelect 一致）
+          sizeSelectable: false,
           selectList: _buildSelectList(),
           paramJust: const ['qty', 'jsqty', 'presentqty', 'price', 'amt', 'unit', 'size', 'remark'],
           initialKeyword: initialKeyword,
@@ -1687,7 +1701,8 @@ class _PurchaseCgorderAddPageState extends State<PurchaseCgorderAddPage>
     );
     if (result != null && result.isNotEmpty) {
       setState(() {
-        for (final prod in result) {
+        // 采购单据限制录入可选规格商品（对齐 PC 端）：选品页带回的可选规格商品过滤，主规格与普通商品放行
+        for (final prod in filterOptionalSpecProducts(result)) {
           final prodId = prod['prodid']?.toString() ?? prod['productid']?.toString() ?? '';
           // 对齐采购入库：使用选择页面返回的 qty（用户通过 +/- 或详情抽屉修改后的数量）
           final selectedQty = double.tryParse(prod['qty']?.toString() ?? '') ?? 1;
@@ -3872,6 +3887,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
       'cgpriceflag': 1,
       'bsid': widget.bsid?.toString() ?? '',
       'itemtype': data['itemtype']?.toString() ?? '',
+      'searchstopflag': 0,
       'packageflag': data['packageflag']?.toString() ?? '',
       'specflag': data['specflag']?.toString() ?? '',
       'is_page': 1,

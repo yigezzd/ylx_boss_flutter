@@ -55,10 +55,8 @@ class VoiceRecognitionUtil {
       final now = DateTime.now().millisecondsSinceEpoch;
       // 提前 60 秒刷新，避免临界过期
       if (now < _cachedExpireTime! - 60000) {
-        debugPrint('NLS Token 缓存命中，剩余 ${((_cachedExpireTime! - now) / 1000).toStringAsFixed(0)}s');
         return _cachedToken!;
       }
-      debugPrint('NLS Token 已过期，重新获取');
     }
 
     try {
@@ -99,8 +97,6 @@ class VoiceRecognitionUtil {
       final finalQuery = 'Signature=${Uri.encodeComponent(signature)}&$normalizedQuery';
       final requestUrl = '$_nlsMetaUrl/?$finalQuery';
 
-      debugPrint('NLS Token 请求 URL: $requestUrl');
-
       // 7. 发起 GET 请求
       final dio = Dio();
       final response = await dio.get<Map<String, dynamic>>(
@@ -117,12 +113,10 @@ class VoiceRecognitionUtil {
         return '';
       }
 
-      debugPrint('NLS Token 响应: $data');
-
       // 8. 解析 Token: { Token: { Id: "xxx", ExpireTime: 1234567890 } }
       final tokenObj = data['Token'] as Map<String, dynamic>?;
       if (tokenObj == null) {
-        debugPrint('NLS Token 响应中无 Token 字段: $data');
+        debugPrint('NLS Token 响应中无 Token 字段');
         return '';
       }
 
@@ -143,10 +137,14 @@ class VoiceRecognitionUtil {
         _cachedExpireTime = DateTime.now().millisecondsSinceEpoch + 3600000;
       }
 
-      debugPrint('NLS Token 获取成功: ${tokenId.substring(0, 8)}...');
+      debugPrint('NLS Token 获取成功');
       return tokenId;
+    } on DioException catch (e) {
+      // DioException 的 message 会带上完整请求 URL（含签名），只记录状态码
+      debugPrint('获取 NLS Token 失败: ${e.type}, status=${e.response?.statusCode}');
+      return '';
     } catch (e) {
-      debugPrint('获取 NLS Token 失败: $e');
+      debugPrint('获取 NLS Token 失败: ${e.runtimeType}');
       return '';
     }
   }

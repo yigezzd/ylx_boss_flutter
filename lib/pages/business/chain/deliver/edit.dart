@@ -3095,6 +3095,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
       'specflag': data['specflag']?.toString() ?? '',
       'counterid': widget.counterid,
       'bsid': widget.bsid,
+      'searchstopflag': 0,
     };
     if (type == 'size') params['plugin'] = 'sizelist';
     try {

@@ -3617,6 +3617,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
       'insid': widget.insid,
       'outsid': widget.outsid,
       'itemtype': data['itemtype']?.toString() ?? '',
+      'searchstopflag': 0,
       'packageflag': data['packageflag']?.toString() ?? '',
       'specflag': data['specflag']?.toString() ?? '',
       'bsid': widget.insid,

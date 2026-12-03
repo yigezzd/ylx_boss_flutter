@@ -2922,6 +2922,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
       'insid': widget.insid,
       'outsid': widget.bsid,
       'itemtype': data['itemtype']?.toString() ?? '',
+      'searchstopflag': 0,
       // 对齐 Vue：单位 mergeData 带 packageflag，规格 mergeData 带 specflag
       if (type == 'size')
         'specflag': data['specflag']?.toString() ?? ''

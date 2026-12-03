@@ -3858,6 +3858,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
       'insid': widget.insid,
       'outsid': widget.outsid,
       'itemtype': data['itemtype']?.toString() ?? '',
+      'searchstopflag': 0,
     };
     if (type == 'unit') {
       // 单位列 mergeData：packageflag/itemstatusin/counterid（对齐 Vue 单位列）

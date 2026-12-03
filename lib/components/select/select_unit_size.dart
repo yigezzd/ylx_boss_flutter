@@ -58,6 +58,7 @@ class SelectUnitSizeSheet {
       'bsid': bsid,
       'counterid': counterid,
       'itemtype': item['itemtype']?.toString() ?? '',
+      'searchstopflag': 0,
       'specflag': item['specflag']?.toString() ?? '',
       'cgpriceflag': 1,
       // 预盘单 unitMergData/sizeMergData：按门店 + 盘点仓库查询批次与库存

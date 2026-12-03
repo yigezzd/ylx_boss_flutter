@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_deer/net/http_api.dart';
@@ -16,11 +17,32 @@ import 'package:sp_util/sp_util.dart';
 /// 支持两个调用场景：
 /// 1. 应用启动时（用户未登录，operid/opername/account 为空）
 /// 2. 个人中心"检查更新"（用户已登录，可获取完整信息）
+///
+/// 平台差异（iOS 对齐 docs/iOS版本更新接入指南.md）：
+/// 1. Android / Web：走业务服务端接口 version/getversion（APK 下载地址 + 强制更新）；
+/// 2. iOS：走苹果 iTunes Lookup 公开接口，只比较商店营销版本号（X.Y.Z），
+///    点击更新仅跳转 App Store（iOS 无法应用内下载安装），不支持强制更新。
 class VersionCheckUtils {
   VersionCheckUtils._();
 
   /// 构建时通过 --dart-define=FULL_VERSION 注入的完整版本号（保留前导零）
   static const _kFullVersion = String.fromEnvironment('FULL_VERSION');
+
+  /// iOS 上架国家/地区代码：必须覆盖 App 的实际销售区域，否则查不到结果
+  static const String _storeCountry = 'cn';
+
+  /// 用户点击"稍后提醒"跳过的商店版本号
+  /// （iOS 每次冷启动都会检查，记录后同一版本不再打扰；手动检查仍然提示）
+  static const String _skippedVersionKey = 'app_update_skipped_version';
+
+  /// 苹果公开接口专用 Dio：不走业务 baseUrl、HMAC 签名与统一错误 Toast
+  static final Dio _itunesLookupDio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 10),
+      receiveTimeout: const Duration(seconds: 10),
+      validateStatus: (_) => true, // 4xx/5xx 也拿响应体，自行判断
+    ),
+  );
 
   /// 获取当前应用版本号
   static Future<String> _getAppVersion() async {
@@ -70,6 +92,11 @@ class VersionCheckUtils {
     BuildContext? context,
     bool silent = false,
   }) async {
+    // iOS：App Store 版本与业务服务端版本口径不同，单独走苹果公开接口
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      return _checkIosUpdate(context: context, silent: silent);
+    }
+
     final ctx = context ?? _getNavigatorContext();
     if (ctx == null) {
       debugPrint('⚠️ VersionCheckUtils: 无法获取 BuildContext，跳过版本检查');
@@ -197,6 +224,105 @@ class VersionCheckUtils {
     }
   }
 
+  // ──────────── iOS：苹果 iTunes Lookup ──────────────────────────────
+
+  /// iOS 版本检查（对齐 docs/iOS版本更新接入指南.md）
+  ///
+  /// GET https://itunes.apple.com/lookup?bundleId=xxx&country=cn&t=时间戳
+  /// 返回 results[0] 的 version / trackViewUrl / releaseNotes。
+  /// 本机版本必须用 `PackageInfo.version`（= CFBundleShortVersionString，
+  /// 即 pubspec version 的 `X.Y.Z` 部分），不能带 buildNumber、不能用 FULL_VERSION，
+  /// 否则会得出"永远有新版本"或"永远已是最新"的错结论。
+  static Future<void> _checkIosUpdate({
+    BuildContext? context,
+    bool silent = false,
+  }) async {
+    PackageInfo info;
+    try {
+      info = await PackageInfo.fromPlatform();
+    } catch (e) {
+      // 插件未注册 / 原生读取失败，不能冒泡到启动流程
+      debugPrint('[Update] 读取本机版本失败: $e');
+      return;
+    }
+
+    final String bundleId = info.packageName; // iOS 上即 CFBundleIdentifier
+    if (bundleId.isEmpty) {
+      return;
+    }
+
+    Response<dynamic> response;
+    try {
+      response = await _itunesLookupDio.get<dynamic>(
+        'https://itunes.apple.com/lookup',
+        queryParameters: <String, dynamic>{
+          'bundleId': bundleId,
+          'country': _storeCountry,
+          // 时间戳绕过 iTunes 查询缓存，新版本刚上架时能尽快感知
+          't': DateTime.now().millisecondsSinceEpoch,
+        },
+      );
+    } catch (e) {
+      debugPrint('[Update] iTunes Lookup 异常: $e');
+      if (!silent) Toast.show('检查更新失败，请稍后重试');
+      return;
+    }
+
+    final dynamic data = response.data;
+    final dynamic results = data is Map ? data['results'] : null;
+    final dynamic first = results is List && results.isNotEmpty ? results.first : null;
+    if (first is! Map) {
+      // resultCount == 0：未上架 / 审核中 / 地区不可见，一律视为已是最新
+      debugPrint(
+        '[Update] 商店无匹配 App: bundleId=$bundleId status=${response.statusCode}',
+      );
+      if (!silent) Toast.show('当前已是最新版本');
+      return;
+    }
+
+    final String storeVersion = first['version']?.toString() ?? '';
+    final String trackViewUrl = first['trackViewUrl']?.toString() ?? '';
+    final String releaseNotes = first['releaseNotes']?.toString() ?? '';
+    if (storeVersion.isEmpty || trackViewUrl.isEmpty) {
+      if (!silent) Toast.show('当前已是最新版本');
+      return;
+    }
+
+    final int compare = compareVersion(storeVersion, info.version);
+    debugPrint(
+      '[Update] 商店=$storeVersion 本机=${info.version} '
+      '${compare > 0 ? '有新版本' : '已是最新'}',
+    );
+    if (compare <= 0) {
+      if (!silent) Toast.show('当前已是最新版本');
+      return;
+    }
+
+    // 静默检查（启动时）已跳过该版本则不再打扰；手动检查仍然提示
+    if (silent && (SpUtil.getString(_skippedVersionKey) ?? '') == storeVersion) {
+      return;
+    }
+
+    final ctx = context ?? _getNavigatorContext();
+    if (ctx == null || !ctx.mounted) {
+      return;
+    }
+
+    // iOS 不支持强制更新：统一可跳过（遮罩可关 + 稍后提醒）
+    final bool? skipped = await showDialog<bool>(
+      context: ctx,
+      builder: (_) => AppUpdateDialog(
+        newVersion: storeVersion,
+        updateDesc: releaseNotes.trim().isNotEmpty ? releaseNotes.trim() : '发现新版本，建议立即更新',
+        // iOS 点击"立即更新"仅跳 App Store（AppUpdateDialog 内已按平台分叉）
+        downloadUrl: trackViewUrl,
+      ),
+    );
+    if (skipped ?? false) {
+      SpUtil.putString(_skippedVersionKey, storeVersion);
+    }
+  }
+
   /// 获取全局 navigator 的 context
   static BuildContext? _getNavigatorContext() {
     // 延迟导入避免循环依赖
@@ -238,20 +364,23 @@ class VersionCheckUtils {
     return sb.toString();
   }
 
-  /// 比较版本号：target > current 返回 true
-  static bool _isNewerVersion(String current, String target) {
-    final List<int> currentParts = current.split('.').map((e) => int.tryParse(e) ?? 0).toList();
-    final List<int> targetParts = target.split('.').map((e) => int.tryParse(e) ?? 0).toList();
-
-    final int maxLen =
-        currentParts.length > targetParts.length ? currentParts.length : targetParts.length;
-
-    for (int i = 0; i < maxLen; i++) {
-      final int c = i < currentParts.length ? currentParts[i] : 0;
-      final int t = i < targetParts.length ? targetParts[i] : 0;
-      if (t > c) return true;
-      if (t < c) return false;
+  /// 语义化版本比较：a > b 返回 1，相等 0，小于 -1
+  ///
+  /// 按段比较且缺段补 0（1.0 与 1.0.0 相等），禁止直接字符串比较。
+  static int compareVersion(String a, String b) {
+    final List<int> pa = a.split('.').map((String e) => int.tryParse(e.trim()) ?? 0).toList();
+    final List<int> pb = b.split('.').map((String e) => int.tryParse(e.trim()) ?? 0).toList();
+    final int length = pa.length > pb.length ? pa.length : pb.length;
+    for (int i = 0; i < length; i++) {
+      final int va = i < pa.length ? pa[i] : 0;
+      final int vb = i < pb.length ? pb[i] : 0;
+      if (va != vb) {
+        return va > vb ? 1 : -1;
+      }
     }
-    return false;
+    return 0;
   }
+
+  /// 比较版本号：target > current 返回 true
+  static bool _isNewerVersion(String current, String target) => compareVersion(target, current) > 0;
 }

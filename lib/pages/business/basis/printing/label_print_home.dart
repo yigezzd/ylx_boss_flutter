@@ -306,9 +306,14 @@ class _LabelPrintHomePageState extends State<LabelPrintHomePage> {
   // ─── 商品详情弹窗（多单位/多规格商品，对齐 Vue proDetails）───
 
   /// 打开商品详情弹窗（复用公共组件 ProDetailsSheet）
-  Future<void> _showProductDetailSheet(Map<String, dynamic> item) async {
+  ///
+  /// [showCancel] 为 true 时底部展示「取消」按钮（列表行编辑场景）
+  Future<Map<String, dynamic>?> _openProductDetail(
+    Map<String, dynamic> item, {
+    bool showCancel = false,
+  }) {
     final shelves = item['shelves']?.toString() ?? '';
-    final updated = await ProDetailsSheet.show(
+    return ProDetailsSheet.show(
       context,
       item: item,
       storeid: _getStoreId(),
@@ -319,7 +324,7 @@ class _LabelPrintHomePageState extends State<LabelPrintHomePage> {
         ProDetailsInfoRow('货架号', shelves.isEmpty ? '暂无货架' : shelves),
       ],
       showQty: true,
-      showCancel: false,
+      showCancel: showCancel,
       priceFields: const [
         'sellprice',
         'inprice',
@@ -331,11 +336,38 @@ class _LabelPrintHomePageState extends State<LabelPrintHomePage> {
         'mprice3',
       ],
     );
+  }
+
+  /// 扫码/搜索命中的商品：打开详情弹窗选单位/规格，确认后追加/累加
+  Future<void> _showProductDetailSheet(Map<String, dynamic> item) async {
+    final updated = await _openProductDetail(item);
     if (updated != null && mounted) {
       // 确认后追加/累加（对齐 Vue detailConfirm + addOrAccumulateItem）
       _addOrAccumulateItem(updated);
     }
     // 详情弹窗关闭后把光标交回搜索框，支持扫码枪连续扫码
+    _refocusSearch();
+  }
+
+  /// 点击列表商品：打开详情弹窗重新选择单位/规格、修改打印份数
+  ///
+  /// 与扫码流程不同，这里确认后就地替换该行（不新增、不累加），保持列表顺序
+  Future<void> _editListItem(int index) async {
+    if (index < 0 || index >= _dataList.length) {
+      return;
+    }
+    final updated = await _openProductDetail(
+      Map<String, dynamic>.from(_dataList[index]),
+      showCancel: true,
+    );
+    if (!mounted) {
+      return;
+    }
+    if (updated != null) {
+      updated['qty'] = _clampQty(updated['qty']);
+      setState(() => _dataList[index] = updated);
+    }
+    // 弹窗关闭后把光标交回搜索框，支持扫码枪连续扫码
     _refocusSearch();
   }
 
@@ -745,6 +777,7 @@ class _LabelPrintHomePageState extends State<LabelPrintHomePage> {
   static Widget _buildProductCard({
     required Map<String, dynamic> item,
     required int index,
+    required VoidCallback onTap,
     required VoidCallback onDelete,
     required ValueChanged<int> onQtyChanged,
   }) {
@@ -760,64 +793,69 @@ class _LabelPrintHomePageState extends State<LabelPrintHomePage> {
     final qty = int.tryParse(item['qty']?.toString() ?? '') ?? 1;
 
     return RepaintBoundary(
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: borderColor),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 商品名称 + 删除按钮
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    size.isNotEmpty ? '$name($size)$unit' : '$name$unit',
-                    style: const TextStyle(
-                        fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF333333)),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        // 点击卡片打开商品详情弹窗（多单位/多规格可重选单位、规格）
+        onTap: onTap,
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: borderColor),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 商品名称 + 删除按钮
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      size.isNotEmpty ? '$name($size)$unit' : '$name$unit',
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF333333)),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                ),
-                GestureDetector(
-                  onTap: onDelete,
-                  child: const Icon(Icons.delete_outline, size: 20, color: subTextColor),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            // 条码
-            Text(barcode, style: const TextStyle(fontSize: 12, color: subTextColor)),
-            const SizedBox(height: 4),
-            // 会员价 + 零售价
-            Row(
-              children: [
-                Expanded(
-                  child: Text('会员价：$mprice1',
-                      style: const TextStyle(fontSize: 12, color: subTextColor)),
-                ),
-                Text('零售价：$sellprice', style: const TextStyle(fontSize: 12, color: subTextColor)),
-              ],
-            ),
-            const Divider(height: 16, thickness: 1, color: borderColor),
-            // 打印份数 + 步进器
-            Row(
-              children: [
-                Text('打印份数：$qty', style: const TextStyle(fontSize: 12, color: subTextColor)),
-                const Spacer(),
-                _Stepper(
-                  value: qty,
-                  min: 1,
-                  max: 20,
-                  onChanged: onQtyChanged,
-                ),
-              ],
-            ),
-          ],
+                  GestureDetector(
+                    onTap: onDelete,
+                    child: const Icon(Icons.delete_outline, size: 20, color: subTextColor),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              // 条码
+              Text(barcode, style: const TextStyle(fontSize: 12, color: subTextColor)),
+              const SizedBox(height: 4),
+              // 会员价 + 零售价
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('会员价：$mprice1',
+                        style: const TextStyle(fontSize: 12, color: subTextColor)),
+                  ),
+                  Text('零售价：$sellprice', style: const TextStyle(fontSize: 12, color: subTextColor)),
+                ],
+              ),
+              const Divider(height: 16, thickness: 1, color: borderColor),
+              // 打印份数 + 步进器
+              Row(
+                children: [
+                  Text('打印份数：$qty', style: const TextStyle(fontSize: 12, color: subTextColor)),
+                  const Spacer(),
+                  _Stepper(
+                    value: qty,
+                    min: 1,
+                    max: 20,
+                    onChanged: onQtyChanged,
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -847,6 +885,7 @@ class _LabelPrintHomePageState extends State<LabelPrintHomePage> {
                       itemBuilder: (ctx, i) => _buildProductCard(
                         item: _dataList[i],
                         index: i,
+                        onTap: () => _editListItem(i),
                         onDelete: () => _deleteItem(i),
                         onQtyChanged: (val) {
                           setState(() => _dataList[i]['qty'] = val);

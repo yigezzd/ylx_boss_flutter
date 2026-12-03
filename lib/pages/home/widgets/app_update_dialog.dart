@@ -21,21 +21,21 @@ class AppUpdateDialog extends StatefulWidget {
     this.updateTime = '',
     this.cname = '',
   });
-  
+
   /// 新版本号，如 "1.4.0"
   final String newVersion;
-  
+
   /// 更新说明，多行文本
   final String updateDesc;
-  
+
   final String downloadUrl;
-  
+
   /// 是否强制更新（true 时不显示"稍后提醒"按钮，禁止关闭弹窗）
   final bool forceUpdate;
-  
+
   /// 更新时间，如 "2026-06-30 10:09:10"
   final String updateTime;
-  
+
   /// 应用名称
   final String cname;
 
@@ -255,7 +255,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
           if (!widget.forceUpdate && !_isDownloading) ...[
             Expanded(
               child: GestureDetector(
-                onTap: () => Navigator.of(context).pop(),
+                // 返回 true 供调用方记录"已跳过的版本"（iOS 静默检查不再重复弹窗）
+                onTap: () => Navigator.of(context).pop(true),
                 child: Container(
                   height: 42,
                   alignment: Alignment.center,
@@ -284,9 +285,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                 height: 42,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: _isDownloading
-                      ? const Color(0xFFCCCCCC)
-                      : const Color(0xFF006EFF),
+                  color: _isDownloading ? const Color(0xFFCCCCCC) : const Color(0xFF006EFF),
                   borderRadius: BorderRadius.circular(21),
                 ),
                 child: Text(
@@ -354,10 +353,11 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
       await DirectoryUtil.getInstance();
       DirectoryUtil.createStorageDirSync(category: 'Download');
       final String path = DirectoryUtil.getStoragePath(
-        fileName: 'ylx_boss',
-        category: 'Download',
-        format: 'apk',
-      ) ?? '';
+            fileName: 'ylx_boss',
+            category: 'Download',
+            format: 'apk',
+          ) ??
+          '';
       final File file = File(path);
 
       await Dio().download(

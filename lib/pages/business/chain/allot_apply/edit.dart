@@ -3101,6 +3101,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
       'cgpriceflag': 1,
       'bsid': widget.bsid,
       'itemtype': data['itemtype']?.toString() ?? '',
+      'searchstopflag': 0,
       'packageflag': data['packageflag']?.toString() ?? '',
       'specflag': data['specflag']?.toString() ?? '',
       'incounterid': widget.counterid,

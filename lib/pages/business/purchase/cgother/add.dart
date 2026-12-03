@@ -21,6 +21,7 @@ import 'package:flutter_deer/util/math_utils.dart';
 import 'package:flutter_deer/util/not_master_product_utils.dart';
 import 'package:flutter_deer/util/permission_utils.dart';
 import 'package:flutter_deer/util/product_unit_utils.dart';
+import 'package:flutter_deer/util/spec_product_utils.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
 import 'package:flutter_deer/widgets/boss_svg_icon.dart';
 import 'package:flutter_deer/widgets/load_image.dart';
@@ -614,7 +615,7 @@ class _CgotherAddPageState extends State<CgotherAddPage> {
     }
 
     params['billqty'] = totalQty;
-    params['billamt'] = MathUtils.roundTo(totalAmt);
+    params['billamt'] = MathUtils.formatDecimalNum(3, totalAmt);
     params['detaillist'] = detaillist;
     params['remark'] = _remarkController.text.trim();
     params['bsid'] = _storeid ?? '';
@@ -1069,6 +1070,11 @@ class _CgotherAddPageState extends State<CgotherAddPage> {
         final list = (data is Map<String, dynamic> ? data['list'] : null) as List? ?? [];
         if (list.isNotEmpty) {
           final prod = list.first as Map<String, dynamic>;
+          // 采购单据限制录入可选规格商品（对齐 PC 端）：语音命中的可选规格商品不录入，主规格可正常录入
+          if (isOptionalSpecProduct(prod)) {
+            unmatched.add('$name（规格商品不支持录入）');
+            continue;
+          }
           setState(() {
             final row = _DetailRow()
               ..nameController.text =
@@ -2392,6 +2398,8 @@ class _CgotherAddPageState extends State<CgotherAddPage> {
         builder: (_) => SelectProductPage(
           storeid: _outsid ?? _storeid,
           mergData: _buildMergData(),
+          // 采购单据：选品详情禁用规格选择器，仅展示规格文本（与单据页 _sizeCanSelect 一致）
+          sizeSelectable: false,
           selectList: _buildSelectList(),
           paramJust: const ['qty', 'jsqty', 'presentqty', 'price', 'amt', 'unit', 'size', 'remark'],
           initialKeyword: initialKeyword,
@@ -2400,7 +2408,8 @@ class _CgotherAddPageState extends State<CgotherAddPage> {
     );
     if (result != null && result.isNotEmpty && mounted) {
       setState(() {
-        for (final prod in result) {
+        // 采购单据限制录入可选规格商品（对齐 PC 端）：选品页带回的可选规格商品过滤，主规格与普通商品放行
+        for (final prod in filterOptionalSpecProducts(result)) {
           final prodId = prod['prodid']?.toString() ?? prod['productid']?.toString() ?? '';
           // 复合去重键对齐后台 ROW_KEYS：productid + unitonlyid + sizeonlyid，
           // 同一商品不同包装/规格视为不同行（切换单位后再选品不会覆盖已有行）
@@ -2535,6 +2544,12 @@ class _CgotherAddPageState extends State<CgotherAddPage> {
         return;
       }
       final prod = primary ?? list.first as Map<String, dynamic>;
+      // 采购单据限制扫描录入可选规格商品（对齐 PC 端）：仅多规格且已指定规格行才拦截，主规格可正常录入
+      final specSizeid = (prod['sizeonlyid'] ?? '').toString().trim();
+      if (prod['specflag']?.toString() == '1' && specSizeid.isNotEmpty && specSizeid != '0') {
+        Toast.show('规格商品不支持扫描录入');
+        return;
+      }
       final prodid = prod['prodid']?.toString() ?? prod['productid']?.toString() ?? '';
       final barcode = prod['barcode']?.toString() ?? prod['selfbarcode']?.toString() ?? '';
       // 复合去重键对齐后台 ROW_KEYS：productid + unitonlyid + sizeonlyid，同一商品不同包装/规格视为不同行
@@ -3481,6 +3496,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
       'billsupid': widget.extBillsupid ?? '',
       'weekmonthflag': 1,
       'itemtype': data['itemtype']?.toString() ?? '',
+      'searchstopflag': 0,
       'packageflag': data['packageflag']?.toString() ?? '',
       'specflag': data['specflag']?.toString() ?? '',
       'is_page': 1,

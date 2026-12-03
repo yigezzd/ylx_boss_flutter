@@ -1736,6 +1736,7 @@ class _PfSaleEditPageState extends State<PfSaleEditPage> with LogPageMixin<PfSal
       'pfpriceflag': 1,
       'needbatchflag': 1,
       'itemstatus': '1,2',
+      'searchstopflag': 0,
       'is_page': 1,
     };
     if (type == 'size') {

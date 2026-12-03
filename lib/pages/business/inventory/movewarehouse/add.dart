@@ -1851,6 +1851,7 @@ class _InventoryMovewarehouseAddPageState extends State<InventoryMovewarehouseAd
         'productid': productid,
         'bsid': _bsid ?? '',
         'itemtype': item['itemtype']?.toString() ?? '',
+        'searchstopflag': 0,
         'packageflag': item['packageflag']?.toString() ?? '',
         'specflag': item['specflag']?.toString() ?? '',
       };
