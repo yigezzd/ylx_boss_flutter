@@ -38,9 +38,10 @@ class VersionCheckUtils {
   static const String _kMockStoreVersion = String.fromEnvironment('IOS_UPDATE_MOCK');
 
   /// mock 时「立即更新」的跳转地址，可用 --dart-define=IOS_UPDATE_MOCK_URL 覆盖
+  /// 默认指向本项目真实 App Store 应用页（灵犀管店 trackId=6811752828）
   static const String _kMockStoreUrl = String.fromEnvironment(
     'IOS_UPDATE_MOCK_URL',
-    defaultValue: 'https://apps.apple.com/cn/',
+    defaultValue: 'https://apps.apple.com/cn/app/id6811752828',
   );
 
   /// 用户点击"稍后提醒"跳过的商店版本号
