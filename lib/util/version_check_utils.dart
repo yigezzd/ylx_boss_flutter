@@ -31,6 +31,18 @@ class VersionCheckUtils {
   /// iOS 上架国家/地区代码：必须覆盖 App 的实际销售区域，否则查不到结果
   static const String _storeCountry = 'cn';
 
+  /// 本地验证开关：`flutter run --dart-define=IOS_UPDATE_MOCK=9.9.9`
+  ///
+  /// 传值后跳过 iTunes Lookup，直接用该假商店版本走完整弹窗链路；
+  /// 不传（默认空）则完全走真实接口，release 包行为不受影响。
+  static const String _kMockStoreVersion = String.fromEnvironment('IOS_UPDATE_MOCK');
+
+  /// mock 时「立即更新」的跳转地址，可用 --dart-define=IOS_UPDATE_MOCK_URL 覆盖
+  static const String _kMockStoreUrl = String.fromEnvironment(
+    'IOS_UPDATE_MOCK_URL',
+    defaultValue: 'https://apps.apple.com/cn/',
+  );
+
   /// 用户点击"稍后提醒"跳过的商店版本号
   /// （iOS 每次冷启动都会检查，记录后同一版本不再打扰；手动检查仍然提示）
   static const String _skippedVersionKey = 'app_update_skipped_version';
@@ -251,6 +263,31 @@ class VersionCheckUtils {
       return;
     }
 
+    // 本地验证：App 未上架 / 商店版本不比本机新时，真实接口永远查不到新版本，
+    // 用 mock 假版本号把弹窗链路跑通（仅调试用，release 包不传该参数即不生效）
+    if (_kMockStoreVersion.isNotEmpty) {
+      // 已过 await，使用调用方 context 前确认仍挂载
+      if (context != null && !context.mounted) {
+        return;
+      }
+      // mock 仅用于人工验证：启动时的静默检查不弹（首页不打扰），
+      // 只有个人中心「检查更新」这类手动调用才弹
+      if (silent) {
+        debugPrint('[Update] mock 商店版本=$_kMockStoreVersion，静默检查不弹窗');
+        return;
+      }
+      debugPrint('[Update] mock 商店版本=$_kMockStoreVersion（跳过 iTunes Lookup）');
+      await _showIosUpdateDialog(
+        context: context,
+        silent: silent,
+        localVersion: info.version,
+        storeVersion: _kMockStoreVersion,
+        trackViewUrl: _kMockStoreUrl,
+        releaseNotes: 'mock 数据：验证 iOS 更新弹窗的展示与「立即更新」跳转',
+      );
+      return;
+    }
+
     Response<dynamic> response;
     try {
       response = await _itunesLookupDio.get<dynamic>(
@@ -288,9 +325,32 @@ class VersionCheckUtils {
       return;
     }
 
-    final int compare = compareVersion(storeVersion, info.version);
+    if (context != null && !context.mounted) {
+      return;
+    }
+
+    await _showIosUpdateDialog(
+      context: context,
+      silent: silent,
+      localVersion: info.version,
+      storeVersion: storeVersion,
+      trackViewUrl: trackViewUrl,
+      releaseNotes: releaseNotes,
+    );
+  }
+
+  /// 比对商店版本并按需弹出更新弹窗（真实链路与 IOS_UPDATE_MOCK mock 共用）
+  static Future<void> _showIosUpdateDialog({
+    required BuildContext? context,
+    required bool silent,
+    required String localVersion,
+    required String storeVersion,
+    required String trackViewUrl,
+    required String releaseNotes,
+  }) async {
+    final int compare = compareVersion(storeVersion, localVersion);
     debugPrint(
-      '[Update] 商店=$storeVersion 本机=${info.version} '
+      '[Update] 商店=$storeVersion 本机=$localVersion '
       '${compare > 0 ? '有新版本' : '已是最新'}',
     );
     if (compare <= 0) {
