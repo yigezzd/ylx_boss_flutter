@@ -128,11 +128,14 @@ class MyApp extends StatelessWidget {
     );
 
     /// Toast 配置
-    return OKToast(
-        backgroundColor: Colors.black54,
-        textPadding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
-        radius: 20.0,
-        child: app);
+    /// 外层 _BackKeyDismissScope：键盘弹出时，返回键先收起键盘，再执行页面返回/退出
+    return _BackKeyDismissScope(
+      child: OKToast(
+          backgroundColor: Colors.black54,
+          textPadding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
+          radius: 20.0,
+          child: app),
+    );
   }
 
   /// 检查登录状态：token 和商户信息都存在才视为已登录
@@ -183,11 +186,20 @@ class MyApp extends StatelessWidget {
       builder: (BuildContext context, Widget? child) {
         /// 保证文字大小不受手机系统设置影响 https://www.kikt.top/posts/flutter/layout/dynamic-text/
         /// AnnotatedRegion 保证每帧都应用深色状态栏图标（无 AppBar 的页面也生效）
-        return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: ThemeUtils.dark,
-          child: MediaQuery(
-            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
-            child: child!,
+        ///
+        /// 外层 GestureDetector：点击输入框以外的空白区域时收起键盘。
+        /// iOS 的数字键盘（numberPad/decimalPad）没有 return 键，
+        /// 业务页面又没有接入 keyboard_actions，没有本层处理时键盘无法主动收起。
+        /// 点击到输入框时由 EditableText 自身的手势获胜，不会误收起键盘。
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: ThemeUtils.dark,
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
+              child: child!,
+            ),
           ),
         );
       },
@@ -201,4 +213,50 @@ class MyApp extends StatelessWidget {
       restorationScopeId: 'app',
     );
   }
+}
+
+/// 返回键优先收起软键盘（全局，无需逐页处理）
+///
+/// 键盘弹出且焦点在输入框时，第一次返回只收起键盘并消费该次事件，
+/// 不触发页面返回 / 首页双击退出；第二次返回才走 App 原有逻辑
+/// （各页的 PopScope / WillPopScope）。
+///
+/// 必须包在 MaterialApp 外层：其 initState 早于 WidgetsApp 注册，
+/// 才能在 WidgetsApp 处理返回之前先收到 didPopRoute。
+class _BackKeyDismissScope extends StatefulWidget {
+  const _BackKeyDismissScope({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_BackKeyDismissScope> createState() => _BackKeyDismissScopeState();
+}
+
+class _BackKeyDismissScopeState extends State<_BackKeyDismissScope> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Future<bool> didPopRoute() async {
+    final FocusNode? focus = FocusManager.instance.primaryFocus;
+    // 只有焦点落在可编辑文本上才算“键盘正在输入”，避免把普通焦点误判成键盘
+    final bool editing = focus?.context?.findAncestorStateOfType<EditableTextState>() != null;
+    if (editing) {
+      focus!.unfocus();
+      return true; // 消费本次返回，不向上传递
+    }
+    return super.didPopRoute();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
