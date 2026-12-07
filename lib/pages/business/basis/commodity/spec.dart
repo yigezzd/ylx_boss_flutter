@@ -14,6 +14,7 @@ class CommoditySpecPage extends StatefulWidget {
     this.typeid = '',
     this.packpage = const [],
     this.barcode = '',
+    this.fdDisabled = false,
   });
 
   /// 当前规格数据列表
@@ -33,6 +34,10 @@ class CommoditySpecPage extends StatefulWidget {
 
   /// 商品主条码（校验条码冲突用）
   final String barcode;
+
+  /// 分店编辑已有商品（对齐 Web size.vue / 小程序 spec.vue isFdDisabled）：
+  /// 不允许新增/删除规格，规格名称与条码只读，各价格仍可修改
+  final bool fdDisabled;
 
   @override
   State<CommoditySpecPage> createState() => _CommoditySpecPageState();
@@ -59,6 +64,7 @@ class _CommoditySpecPageState extends State<CommoditySpecPage> {
           packpage: widget.packpage,
           barcode: widget.barcode,
           editIndex: editIndex ?? -1,
+          fdDisabled: widget.fdDisabled,
         ),
       ),
     );
@@ -143,7 +149,10 @@ class _CommoditySpecPageState extends State<CommoditySpecPage> {
                 );
               },
             ),
-      bottomNavigationBar: Padding(
+      // 分店编辑已有商品不允许新增规格（对齐小程序 spec.vue 隐藏新增按钮）
+      bottomNavigationBar: widget.fdDisabled
+          ? null
+          : Padding(
         padding: EdgeInsets.only(
           left: 16,
           right: 16,

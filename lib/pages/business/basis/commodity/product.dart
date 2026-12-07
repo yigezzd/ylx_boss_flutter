@@ -18,6 +18,7 @@ class CommodityPackPage extends StatefulWidget {
     this.productName = '',
     this.productId = '',
     this.itemtype = '1',
+    this.readOnly = false,
   });
 
   /// 当前成份列表数据
@@ -30,6 +31,10 @@ class CommodityPackPage extends StatefulWidget {
   final String productId;
 
   final String itemtype;
+
+  /// 分店编辑已有商品（对齐 Web/小程序 pack.vue isFdDisabled）：
+  /// 不允许扫码/新增/删除成份，成份数量仍可修改
+  final bool readOnly;
   @override
   State<CommodityPackPage> createState() => _CommodityPackPageState();
 }
@@ -67,6 +72,7 @@ class _CommodityPackPageState extends State<CommodityPackPage> {
 
   /// 扫描条码添加成份（与采购入库扫码逻辑一致：扫码 → 接口查询商品 → 已存在则累加数量，否则新增一行）
   Future<void> _scanBarcode() async {
+    if (widget.readOnly) return;
     if (!Device.isMobile) {
       Toast.show('当前平台暂不支持扫码');
       return;
@@ -225,6 +231,7 @@ class _CommodityPackPageState extends State<CommodityPackPage> {
 
   /// 跳转选择商品页面，将选中的商品添加到成份列表（对齐小程序 selectProductFn）
   Future<void> _selectProducts() async {
+    if (widget.readOnly) return;
     _snapshotBeforePids();
     final result = await _openSelectProduct();
     _applySelectProductResult(result);
@@ -241,6 +248,7 @@ class _CommodityPackPageState extends State<CommodityPackPage> {
 
   /// 删除成份
   void _removeItem(int index) {
+    if (widget.readOnly) return;
     setState(() => _items.removeAt(index));
   }
 
@@ -292,37 +300,40 @@ class _CommodityPackPageState extends State<CommodityPackPage> {
                         style: TextStyle(
                             fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF111827))),
                     const Spacer(),
-                    // 扫描按钮
-                    GestureDetector(
-                      onTap: _scanBarcode,
-                      behavior: HitTestBehavior.opaque,
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.qr_code_scanner, size: 18, color: Color(0xFF006EFF)),
-                            SizedBox(width: 2),
-                            Text('扫描', style: TextStyle(fontSize: 13, color: Color(0xFF006EFF))),
-                          ],
+                    // 分店编辑已有商品不允许扫码/新增成份（对齐小程序 pack.vue）
+                    if (!widget.readOnly) ...[
+                      // 扫描按钮
+                      GestureDetector(
+                        onTap: _scanBarcode,
+                        behavior: HitTestBehavior.opaque,
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.qr_code_scanner, size: 18, color: Color(0xFF006EFF)),
+                              SizedBox(width: 2),
+                              Text('扫描', style: TextStyle(fontSize: 13, color: Color(0xFF006EFF))),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    // 新增按钮
-                    GestureDetector(
-                      onTap: _selectProducts,
-                      behavior: HitTestBehavior.opaque,
-                      child: const Padding(
-                        padding: EdgeInsets.only(right: 16, top: 12, bottom: 12),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.add, size: 18, color: Color(0xFF006EFF)),
-                            Text('新增', style: TextStyle(fontSize: 13, color: Color(0xFF006EFF))),
-                          ],
+                      // 新增按钮
+                      GestureDetector(
+                        onTap: _selectProducts,
+                        behavior: HitTestBehavior.opaque,
+                        child: const Padding(
+                          padding: EdgeInsets.only(right: 16, top: 12, bottom: 12),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.add, size: 18, color: Color(0xFF006EFF)),
+                              Text('新增', style: TextStyle(fontSize: 13, color: Color(0xFF006EFF))),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -350,6 +361,7 @@ class _CommodityPackPageState extends State<CommodityPackPage> {
                             child: _PackDetailItem(
                               item: item,
                               isLast: index == _items.length - 1,
+                              readOnly: widget.readOnly,
                               onDecrement: () => _updateQty(index, -1),
                               onIncrement: () => _updateQty(index, 1),
                               onDelete: () => _removeItem(index),
@@ -422,10 +434,12 @@ class _PackDetailItem extends StatelessWidget {
     required this.onDecrement,
     required this.onIncrement,
     required this.onDelete,
+    this.readOnly = false,
   });
 
   final Map<String, dynamic> item;
   final bool isLast;
+  final bool readOnly;
   final VoidCallback onDecrement;
   final VoidCallback onIncrement;
   final VoidCallback onDelete;
@@ -452,19 +466,21 @@ class _PackDetailItem extends StatelessWidget {
                     style: const TextStyle(
                         fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF111827))),
               ),
-              GestureDetector(
-                onTap: onDelete,
-                child: Container(
-                  width: 16,
-                  height: 16,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFEF4444),
-                    shape: BoxShape.circle,
+              // 分店编辑已有商品不允许删除成份
+              if (!readOnly)
+                GestureDetector(
+                  onTap: onDelete,
+                  child: Container(
+                    width: 16,
+                    height: 16,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFEF4444),
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(Icons.close, size: 14, color: Colors.white),
                   ),
-                  alignment: Alignment.center,
-                  child: const Icon(Icons.close, size: 14, color: Colors.white),
                 ),
-              ),
             ],
           ),
           const SizedBox(height: 8),

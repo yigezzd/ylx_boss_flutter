@@ -1952,13 +1952,13 @@ class _PurchaseCgthAddPageState extends State<PurchaseCgthAddPage>
               (r.rawData?['unitonlyid']?.toString() ?? '') == prodUnit &&
               (r.rawData?['sizeonlyid']?.toString() ?? '') == prodSize);
           if (existIndex >= 0) {
+            // 对齐 Vue onSelectProduct 合并语义：选择页返回的行整体替换已有行
+            // （选择页已预载明细行，返回值即最终数量，不再累加，否则二次选品会翻倍）
             final row = _items[existIndex];
-            final newQty = (double.tryParse(row.qtyController.text) ?? 0) + selectedQty;
-            row.qtyController.text = MathUtils.formatDecimal(1, newQty);
-            final newGiftQty = (double.tryParse(row.giftQtyController.text) ?? 0) + selectedGiftQty;
-            row.giftQtyController.text = MathUtils.formatDecimal(1, newGiftQty);
+            row.qtyController.text = MathUtils.formatDecimal(1, selectedQty);
+            row.giftQtyController.text = MathUtils.formatDecimal(1, selectedGiftQty);
             final pn = double.tryParse(row.rawData?['packagenum']?.toString() ?? '') ?? 1;
-            row.jsQtyController.text = pn > 0 ? (newQty / pn).toStringAsFixed(1) : '0';
+            row.jsQtyController.text = pn > 0 ? (selectedQty / pn).toStringAsFixed(1) : '0';
             // 同步选择页返回的新价格（用户可能修改了价格，否则统计栏仍按旧价计算）
             // 采购价优先，为空或为 0 时回退档案进价（对齐选择页取值规则）
             final syncCgprice = double.tryParse(prod['cgprice']?.toString() ?? '') ?? 0;
@@ -3315,6 +3315,10 @@ class _DetailItemState extends State<_DetailItem> {
     final String size = raw?['size']?.toString() ?? '';
     final String batchno =
         widget.row.batchno.isNotEmpty ? widget.row.batchno : (raw?['batchno']?.toString() ?? '');
+    // 条码：barcode 优先，为空回退自编码条码
+    final String rawBarcode = raw?['barcode']?.toString() ?? '';
+    final String barcode =
+        rawBarcode.isNotEmpty ? rawBarcode : (raw?['selfbarcode']?.toString() ?? '');
     final displayName =
         '$productname${size.isNotEmpty ? '/$size' : ''}${unit.isNotEmpty ? '($unit)' : ''}';
 
@@ -3361,6 +3365,11 @@ class _DetailItemState extends State<_DetailItem> {
                               fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF111827)),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis),
+                      if (barcode.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(barcode,
+                            style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                      ],
                       if (batchno.isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Text('批次：$batchno',

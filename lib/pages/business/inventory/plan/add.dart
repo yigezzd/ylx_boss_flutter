@@ -543,16 +543,31 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
   // Lock mode text (align lxAss locktypeList): 1=system immediate lock, 2=manual lock
   String _lockmodeName(int v) => v == 2 ? '人工手动锁定' : '系统立即锁定';
 
-  // Lock status text (align lxAss lockstatusList): 0=not locked, 1=lock immediately
-  String _lockflagName(int v) => v == 1 ? '立即锁定' : '暂不锁定';
+  // Lock status text (align zmProMax): 0=not locked, 1=lock immediately, 2=unlocked
+  String _lockflagName(int v) {
+    switch (v) {
+      case 1:
+        return '立即锁定';
+      case 2:
+        return '已解锁';
+      default:
+        return '暂不锁定';
+    }
+  }
 
-  // Info dialog for lock mode explanation (align lxAss handleOpenlockModel)
+  // Info dialog for checktype explanation (align zmProMax inventoryPlan/edit.vue checktype popover)
+  void _showChecktypeTip() {
+    _showLockTip('全场盘点：支持盘点锁定，在盘点单审核时，对全场未盘商品的库存处理，可选保持不变或库存清零！\n\n'
+        '其他类型盘点：支持盘点锁定，在盘点单审核时，对所选盘点类型的未盘商品的库存处理，可选保持不变或库存清零！');
+  }
+
+  // Info dialog for lock mode explanation (align zmProMax lockmode popover)
   void _showLockmodeTip() {
     _showLockTip('1、系统立即锁定：全场盘点方式，保存后立即盘点锁定\n\n'
         '2、人工手动锁定：全场盘点方式，手动调整立即锁定，同时支持保存计划后手工盘点锁定操作');
   }
 
-  // Info dialog for lock status explanation (align lxAss handleOpenlockflagModel)
+  // Info dialog for lock status explanation (align zmProMax lockflag popover)
   void _showLockflagTip() {
     _showLockTip('1、暂不锁定：保存时，当前盘点计划暂不盘点锁定\n\n2、立即锁定：保存时，当前盘点计划立即盘点锁定');
   }
@@ -562,7 +577,7 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('说明'),
+        title: const Text('需求说明'),
         content: Text(
           text,
           style: const TextStyle(fontSize: 14, height: 1.7, color: Color(0xFF333333)),
@@ -719,53 +734,54 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
                         value: _checktypeName(_checktype),
                         onTap: _showChecktypeSheet,
                         disabled: disabled,
+                        onInfoTap: _showChecktypeTip,
                       ),
                       _buildDivider(),
-                      // Lock fields are only visible for full inventory (align lxAss: checktype == 1)
-                      if (_checktype == 1) ...[
-                        _buildSelectRow(
-                          label: '锁定方式',
-                          value: _lockmodeName(_lockmode),
-                          onTap: () => _showOptionSheet(
-                            title: '选择锁定方式',
-                            currentValue: _lockmode.toString(),
-                            options: [
-                              {'label': '系统立即锁定', 'value': '1'},
-                              {'label': '人工手动锁定', 'value': '2'},
-                            ],
-                            onSelected: (v) => setState(() {
-                              _lockmode = int.tryParse(v) ?? 2;
-                              // System immediate lock forces lock status to locked (align lxAss)
-                              if (_lockmode == 1) {
-                                _lockflag = 1;
-                              }
-                            }),
-                          ),
-                          // Editable only when creating a new plan (align lxAss: !query.billid)
-                          disabled: disabled || _isEdit,
-                          required: true,
-                          onInfoTap: _showLockmodeTip,
+                      // Lock fields are always visible for any checktype (align zmProMax)
+                      _buildSelectRow(
+                        label: '锁定方式',
+                        value: _lockmodeName(_lockmode),
+                        onTap: () => _showOptionSheet(
+                          title: '选择锁定方式',
+                          currentValue: _lockmode.toString(),
+                          options: [
+                            {'label': '系统立即锁定', 'value': '1'},
+                            {'label': '人工手动锁定', 'value': '2'},
+                          ],
+                          onSelected: (v) => setState(() {
+                            _lockmode = int.tryParse(v) ?? 2;
+                            // System immediate lock forces lock status to locked (align lxAss)
+                            if (_lockmode == 1) {
+                              _lockflag = 1;
+                            }
+                          }),
                         ),
-                        _buildDivider(),
-                        _buildSelectRow(
-                          label: '锁定状态',
-                          value: _lockflagName(_lockflag),
-                          onTap: () => _showOptionSheet(
-                            title: '选择锁定状态',
-                            currentValue: _lockflag.toString(),
-                            options: [
-                              {'label': '暂不锁定', 'value': '0'},
-                              {'label': '立即锁定', 'value': '1'},
-                            ],
-                            onSelected: (v) => setState(() => _lockflag = int.tryParse(v) ?? 0),
-                          ),
-                          // Editable only for new plan under manual lock mode (align lxAss: lockmode != 1)
-                          disabled: disabled || _isEdit || _lockmode == 1,
-                          required: true,
-                          onInfoTap: _showLockflagTip,
+                        // Editable only when creating a new plan (align zmProMax: !form.billid)
+                        disabled: disabled || _isEdit,
+                        required: true,
+                        onInfoTap: _showLockmodeTip,
+                      ),
+                      _buildDivider(),
+                      _buildSelectRow(
+                        label: '锁定状态',
+                        value: _lockflagName(_lockflag),
+                        onTap: () => _showOptionSheet(
+                          title: '选择锁定状态',
+                          currentValue: _lockflag.toString(),
+                          options: [
+                            {'label': '暂不锁定', 'value': '0'},
+                            {'label': '立即锁定', 'value': '1'},
+                            // Unlocked status is only selectable on an existing bill (align zmProMax)
+                            if (_isEdit) {'label': '已解锁', 'value': '2'},
+                          ],
+                          onSelected: (v) => setState(() => _lockflag = int.tryParse(v) ?? 0),
                         ),
-                        _buildDivider(),
-                      ],
+                        // Editable only for new plan under manual lock mode (align lxAss: lockmode != 1)
+                        disabled: disabled || _isEdit || _lockmode == 1,
+                        required: true,
+                        onInfoTap: _showLockflagTip,
+                      ),
+                      _buildDivider(),
                       _buildInputRow(label: '备注', controller: _remarkCtrl, disabled: disabled),
                     ]),
                   ),

@@ -20,10 +20,15 @@ class AppUpdateDialog extends StatefulWidget {
     this.forceUpdate = false,
     this.updateTime = '',
     this.cname = '',
+    this.currentVersion = '',
   });
 
   /// 新版本号，如 "1.4.0"
   final String newVersion;
+
+  /// 当前版本号，如 "1.0.2.118"
+  /// 有值时头部显示「当前版本 → 新版本」，为空时只显示新版本号
+  final String currentVersion;
 
   /// 更新说明，多行文本
   final String updateDesc;
@@ -127,15 +132,45 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
             ),
           ),
           const SizedBox(height: 4),
-          Text(
-            'v${widget.newVersion}',
-            style: TextStyle(
-              color: Colors.white.withOpacity(0.85),
-              fontSize: 14,
+          _buildVersionLine(),
+        ],
+      ),
+    );
+  }
+
+  /// 版本号展示：有当前版本时显示「旧版本 → 新版本」，否则只显示新版本
+  Widget _buildVersionLine() {
+    final String newVersion = widget.newVersion.trim();
+    final String oldVersion = widget.currentVersion.trim();
+    final TextStyle baseStyle = TextStyle(
+      color: Colors.white.withOpacity(0.85),
+      fontSize: 14,
+    );
+
+    if (oldVersion.isEmpty || oldVersion == newVersion) {
+      return Text('v$newVersion', style: baseStyle);
+    }
+
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: 'v$oldVersion',
+            style: baseStyle.copyWith(color: Colors.white.withOpacity(0.65)),
+          ),
+          TextSpan(text: ' → ', style: baseStyle),
+          TextSpan(
+            text: 'v$newVersion',
+            style: baseStyle.copyWith(
+              color: Colors.white,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],
       ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.center,
     );
   }
 

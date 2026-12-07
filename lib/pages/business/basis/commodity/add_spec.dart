@@ -18,6 +18,7 @@ class AddSpecPage extends StatefulWidget {
     this.packpage = const [],
     this.barcode = '',
     this.editIndex = -1,
+    this.fdDisabled = false,
   });
 
   /// 分类编码（生成条码用）
@@ -40,6 +41,10 @@ class AddSpecPage extends StatefulWidget {
 
   /// 编辑时在 sizedata 中的索引，-1 表示新增
   final int editIndex;
+
+  /// 分店编辑已有商品（对齐小程序 addspec.vue isFdDisabled）：
+  /// 规格名称/条码只读且不可删除，各价格仍可修改
+  final bool fdDisabled;
 
   @override
   State<AddSpecPage> createState() => _AddSpecPageState();
@@ -273,7 +278,8 @@ class _AddSpecPageState extends State<AddSpecPage> {
           children: [
             _buildCard(
               child: Column(children: [
-                _buildTextField(_snameCtrl, '规格名称', hint: '请输入规格名称', required: true),
+                _buildTextField(_snameCtrl, '规格名称',
+                    hint: '请输入规格名称', required: true, readOnly: widget.fdDisabled),
                 const Divider(height: 1, color: Color(0xFFF3F4F6)),
                 _buildBarcodeField(),
                 const Divider(height: 1, color: Color(0xFFF3F4F6)),
@@ -311,7 +317,7 @@ class _AddSpecPageState extends State<AddSpecPage> {
           children: [
             Expanded(
               child: GestureDetector(
-                onTap: _isEdit ? _handleDelete : () => Navigator.pop(context),
+                onTap: _isEdit && !widget.fdDisabled ? _handleDelete : () => Navigator.pop(context),
                 child: Container(
                   height: 42,
                   decoration: BoxDecoration(
@@ -319,7 +325,7 @@ class _AddSpecPageState extends State<AddSpecPage> {
                     borderRadius: BorderRadius.circular(6),
                   ),
                   alignment: Alignment.center,
-                  child: Text(_isEdit ? '删除' : '取消',
+                  child: Text(_isEdit && !widget.fdDisabled ? '删除' : '取消',
                       style: const TextStyle(fontSize: 15, color: Color(0xFF006EFF))),
                 ),
               ),
@@ -373,7 +379,7 @@ class _AddSpecPageState extends State<AddSpecPage> {
   }
 
   Widget _buildTextField(TextEditingController ctrl, String label,
-      {String hint = '请输入', bool required = false, Widget? suffix}) {
+      {String hint = '请输入', bool required = false, Widget? suffix, bool readOnly = false}) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Row(
@@ -399,7 +405,10 @@ class _AddSpecPageState extends State<AddSpecPage> {
           Expanded(
             child: TextField(
               controller: ctrl,
-              style: const TextStyle(fontSize: 13, color: Color(0xFF111827)),
+              readOnly: readOnly,
+              enabled: !readOnly,
+              style: TextStyle(
+                  fontSize: 13, color: readOnly ? const Color(0xFF9CA3AF) : const Color(0xFF111827)),
               textAlignVertical: TextAlignVertical.center,
               decoration: InputDecoration(
                 hintText: hint,
@@ -473,8 +482,12 @@ class _AddSpecPageState extends State<AddSpecPage> {
           Expanded(
             child: TextField(
               controller: _sbarcodeCtrl,
+              readOnly: widget.fdDisabled,
+              enabled: !widget.fdDisabled,
               keyboardType: TextInputType.number,
-              style: const TextStyle(fontSize: 13, color: Color(0xFF111827)),
+              style: TextStyle(
+                  fontSize: 13,
+                  color: widget.fdDisabled ? const Color(0xFF9CA3AF) : const Color(0xFF111827)),
               textAlignVertical: TextAlignVertical.center,
               decoration: const InputDecoration(
                   hintText: '请输入条码',
@@ -484,28 +497,31 @@ class _AddSpecPageState extends State<AddSpecPage> {
                   contentPadding: EdgeInsets.symmetric(vertical: 6)),
             ),
           ),
-          // 生成条码按钮
-          GestureDetector(
-            onTap: _generateBarcode,
-            child: Container(
-              width: 37,
-              height: 37,
-              decoration: BoxDecoration(
-                border: Border.all(color: const Color(0xFF006EFF)),
-                borderRadius: BorderRadius.circular(5),
+          // 分店编辑已有商品不可重新生成/扫描条码（对齐小程序 addspec.vue）
+          if (!widget.fdDisabled) ...[
+            // 生成条码按钮
+            GestureDetector(
+              onTap: _generateBarcode,
+              child: Container(
+                width: 37,
+                height: 37,
+                decoration: BoxDecoration(
+                  border: Border.all(color: const Color(0xFF006EFF)),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                alignment: Alignment.center,
+                child: const Text('生成\n条码',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 10, color: Color(0xFF006EFF), height: 1.3)),
               ),
-              alignment: Alignment.center,
-              child: const Text('生成\n条码',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 10, color: Color(0xFF006EFF), height: 1.3)),
             ),
-          ),
-          const SizedBox(width: 6),
-          // 扫描按钮
-          GestureDetector(
-            onTap: _scanBarcode,
-            child: const Icon(Icons.qr_code_scanner, size: 20, color: Color(0xFF666666)),
-          ),
+            const SizedBox(width: 6),
+            // 扫描按钮
+            GestureDetector(
+              onTap: _scanBarcode,
+              child: const Icon(Icons.qr_code_scanner, size: 20, color: Color(0xFF666666)),
+            ),
+          ],
         ],
       ),
     );

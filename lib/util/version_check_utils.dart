@@ -57,14 +57,20 @@ class VersionCheckUtils {
     ),
   );
 
-  /// 获取当前应用版本号
+  /// 获取当前应用版本号（四段，如 1.0.2.100）
+  ///
+  /// Android 的 versionName 在 build.gradle 里已拼上 buildNumber，
+  /// PackageInfo.version 本身已是四段，不能再追加，否则会变成五段。
   static Future<String> _getAppVersion() async {
     if (_kFullVersion.isNotEmpty) {
       return _kFullVersion;
     }
     final info = await PackageInfo.fromPlatform();
     final build = info.buildNumber;
-    return build.isNotEmpty ? '${info.version}.$build' : info.version;
+    if (build.isEmpty || info.version.endsWith('.$build')) {
+      return info.version;
+    }
+    return '${info.version}.$build';
   }
 
   /// 从本地缓存中读取用户/商户信息
@@ -222,6 +228,8 @@ class VersionCheckUtils {
           barrierDismissible: !forceUpdate,
           builder: (_) => AppUpdateDialog(
             newVersion: displayVersion,
+            // 当前版本（vcode）用于展示「旧版本 → 新版本」
+            currentVersion: vcode,
             updateDesc: updateDesc,
             downloadUrl: downloadUrl,
             forceUpdate: forceUpdate,
@@ -374,6 +382,8 @@ class VersionCheckUtils {
       context: ctx,
       builder: (_) => AppUpdateDialog(
         newVersion: storeVersion,
+        // iOS 用商店营销版本号（X.Y.Z），与本机 CFBundleShortVersionString 同口径
+        currentVersion: localVersion,
         updateDesc: releaseNotes.trim().isNotEmpty ? releaseNotes.trim() : '发现新版本，建议立即更新',
         // iOS 点击"立即更新"仅跳 App Store（AppUpdateDialog 内已按平台分叉）
         downloadUrl: trackViewUrl,

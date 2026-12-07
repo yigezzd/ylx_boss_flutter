@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_deer/net/http_api.dart';
 import 'package:flutter_deer/net/http_helper.dart';
+import 'package:flutter_deer/pages/home/custom/cust_unsettled_warn_page.dart';
 import 'package:flutter_deer/pages/home/custom/sup_file_warn_page.dart';
 import 'package:flutter_deer/pages/home/widgets/approval_reminder_helper.dart';
 
@@ -39,8 +40,8 @@ class _StockWarningPageState extends State<StockWarningPage> {
           if (title.isEmpty) {
             continue;
           }
-          // 只显示特定类型（对齐 Vue: 商品即将过期/库存不足/库存积压/供应商过期提醒）
-          if (!['商品即将过期', '库存不足', '库存积压', '供应商过期提醒'].contains(title)) {
+          // 只显示特定类型（对齐 Vue: 商品即将过期/库存不足/库存积压/供应商过期提醒/客户未结单据提醒）
+          if (!['商品即将过期', '库存不足', '库存积压', '供应商过期提醒', '客户未结单据提醒'].contains(title)) {
             continue;
           }
 
@@ -63,11 +64,18 @@ class _StockWarningPageState extends State<StockWarningPage> {
               link = 'supfilewarn';
               menuid = '';
               break;
+            case '客户未结单据提醒':
+              link = 'custunsettledwarn';
+              menuid = '';
+              break;
           }
-          // 供应商过期提醒徽标数来自 supfilescount（对齐 Vue）
-          final count = title == '供应商过期提醒'
-              ? (int.tryParse(data['supfilescount']?.toString() ?? '0') ?? 0)
-              : 0;
+          // 供应商过期/客户未结单据徽标数均来自 getIndexTipTotal 汇总字段（对齐 Vue）
+          int count = 0;
+          if (title == '供应商过期提醒') {
+            count = int.tryParse(data['supfilescount']?.toString() ?? '0') ?? 0;
+          } else if (title == '客户未结单据提醒') {
+            count = int.tryParse(data['custunsettledcount']?.toString() ?? '0') ?? 0;
+          }
           tips.add(_TipItem(title: title, link: link, menuid: menuid, count: count));
         }
         _tips = tips;
@@ -102,6 +110,14 @@ class _StockWarningPageState extends State<StockWarningPage> {
         Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => const SupFileWarnPage(),
+          ),
+        );
+        break;
+      case '客户未结单据提醒':
+        // 跳转未结客户单据列表页（对齐 Vue custUnsettledWarn）
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const CustUnsettledWarnPage(),
           ),
         );
         break;

@@ -1509,6 +1509,22 @@ class _CgthsqAddPageState extends State<CgthsqAddPage> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
             child: const Text('取消', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)))
       ]));
+  /// 构建选择页 selectList：将当前明细行转换为选择页所需的预选中格式
+  /// 对齐小程序 selectProduct.vue selectList 参数（退货申请传 detaillist）
+  List<Map<String, dynamic>> _buildSelectList() {
+    return _items.map((row) {
+      final raw = row.rawData;
+      final map = raw != null ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+      map['productid'] = row.prodid ?? map['prodid'] ?? '';
+      map['qty'] = double.tryParse(row.qtyController.text) ?? 1;
+      map['price'] = double.tryParse(row.priceController.text) ?? 0;
+      map['amt'] = row.amt ?? 0;
+      map['unit'] = map['unit']?.toString() ?? '';
+      map['size'] = map['size']?.toString() ?? '';
+      return map;
+    }).toList();
+  }
+
   Future<void> _selectProducts({String? initialKeyword, FocusNode? returnFocusNode}) async {
     if (_storeid == null) {
       Toast.show('请先选择退货机构');
@@ -1522,6 +1538,7 @@ class _CgthsqAddPageState extends State<CgthsqAddPage> {
                 mergData: _buildMergData(),
                 // 采购单据：选品详情禁用规格选择器，仅展示规格文本（与单据页 _sizeCanSelect 一致）
                 sizeSelectable: false,
+                selectList: _buildSelectList(),
                 initialKeyword: initialKeyword)));
     if (result != null && result.isNotEmpty && mounted) {
       setState(() {
@@ -1537,9 +1554,10 @@ class _CgthsqAddPageState extends State<CgthsqAddPage> {
               (r.rawData?['unitonlyid']?.toString() ?? '') == pu &&
               (r.rawData?['sizeonlyid']?.toString() ?? '') == ps);
           if (ei >= 0) {
-            final oq = double.tryParse(_items[ei].qtyController.text) ?? 0;
-            final aq = double.tryParse(prod['qty']?.toString() ?? '1') ?? 1;
-            _items[ei].qtyController.text = MathUtils.formatDecimal(1, oq + aq);
+            // 对齐 Vue onSelectProduct 合并语义：选择页返回的行整体替换已有行
+            // （选择页已预载明细行，返回值即最终数量，不再累加，否则二次选品会翻倍）
+            final nq = double.tryParse(prod['qty']?.toString() ?? '1') ?? 1;
+            _items[ei].qtyController.text = MathUtils.formatDecimal(1, nq);
             final row = _items[ei];
             row.rawData ??= {};
             for (final key in const ['batchno', 'birthdate', 'validdate', 'stockqty']) {
@@ -2058,6 +2076,10 @@ class _DetailItemState extends State<_DetailItem> {
     final name = widget.row.nameController.text;
     final unit = widget.row.rawData?['unit']?.toString() ?? '';
     final size = widget.row.rawData?['size']?.toString() ?? '';
+    // 条码：barcode 优先，为空回退自编码条码
+    final String rawBarcode = widget.row.rawData?['barcode']?.toString() ?? '';
+    final String barcode =
+        rawBarcode.isNotEmpty ? rawBarcode : (widget.row.rawData?['selfbarcode']?.toString() ?? '');
     return GestureDetector(
         onTap: widget.isSelectMode ? widget.onToggle : (widget.readOnly ? null : () {}),
         child: Container(
@@ -2073,11 +2095,17 @@ class _DetailItemState extends State<_DetailItem> {
               ],
               Expanded(
                   flex: 5,
-                  child: Text(
-                      '$name${size.isNotEmpty ? '/$size' : ''}${unit.isNotEmpty ? '($unit)' : ''}',
-                      style: const TextStyle(fontSize: 13, color: Color(0xFF111827)),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis)),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(
+                        '$name${size.isNotEmpty ? '/$size' : ''}${unit.isNotEmpty ? '($unit)' : ''}',
+                        style: const TextStyle(fontSize: 13, color: Color(0xFF111827)),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis),
+                    if (barcode.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(barcode, style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                    ],
+                  ])),
               Expanded(
                   flex: 3,
                   child: SizedBox(

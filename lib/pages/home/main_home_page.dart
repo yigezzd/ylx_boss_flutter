@@ -612,6 +612,11 @@ class _MainHomePageState extends State<MainHomePage> {
                   onRefresh: () async => _fetchAllData(),
                   child: ListView(
                     cacheExtent: 800,
+                    // iOS 默认 BouncingScrollPhysics 会把整页内容跟着下拉回弹，
+                    // 统一用 Clamping：下拉时内容不位移，只露出刷新指示器
+                    physics: const AlwaysScrollableScrollPhysics(
+                      parent: ClampingScrollPhysics(),
+                    ),
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                     children: [
                       // 营业数据始终第一位（yysj）

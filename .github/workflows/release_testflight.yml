@@ -25,10 +25,6 @@ on:
         description: "CFBundleVersion（留空则按 UTC 时间戳生成，必须大于线上已有 build 号）"
         required: false
         default: ""
-      update_mock:
-        description: "仅测试用：iOS 更新弹窗 mock 版本号（如 9.9.9），留空=不启用"
-        required: false
-        default: ""
 
 env:
   CERT_REPO: git@github.com:yigezzd/ylx-ios-certs.git
@@ -147,24 +143,16 @@ jobs:
             targets:Runner
 
       - name: 构建发行 IPA
-        env:
-          UPDATE_MOCK: ${{ inputs.update_mock }}
         run: |
           VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | sed 's/+/./')
           BUILD_NO="${{ inputs.build_number }}"
           if [ -z "$BUILD_NO" ]; then
             BUILD_NO=$(date -u +%Y%m%d%H%M)
           fi
-          echo "分支: ${GITHUB_REF_NAME}  commit: ${SHORT_SHA}  版本: ${VERSION}  build: ${BUILD_NO}  update_mock: ${UPDATE_MOCK:-<未启用>}"
-          # 仅测试用：填了 update_mock 才注入，留空时与正式构建完全一致
-          MOCK_ARG=""
-          if [ -n "$UPDATE_MOCK" ]; then
-            MOCK_ARG="--dart-define=IOS_UPDATE_MOCK=$UPDATE_MOCK"
-          fi
+          echo "分支: ${GITHUB_REF_NAME}  commit: ${SHORT_SHA}  版本: ${VERSION}  build: ${BUILD_NO}"
           flutter build ipa --release \
             --build-number="$BUILD_NO" \
-            --dart-define=FULL_VERSION=$VERSION \
-            $MOCK_ARG
+            --dart-define=FULL_VERSION=$VERSION
 
       - name: 上传到 TestFlight
         run: |

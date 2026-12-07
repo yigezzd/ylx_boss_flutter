@@ -18,10 +18,25 @@ import 'package:sp_util/sp_util.dart';
 
 /// 客户结算单编辑页 —— 对齐 boss 项目 custPlierpayEdit.vue
 class CustomerPayEditPage extends StatefulWidget {
-  const CustomerPayEditPage({super.key, this.billid = ''});
+  const CustomerPayEditPage({
+    super.key,
+    this.billid = '',
+    this.custid = '',
+    this.custname = '',
+    this.bsid = '',
+    this.bstorename = '',
+  });
 
   /// 单据ID，为空表示新增
   final String billid;
+
+  /// 首页「未结客户单据提醒」跳转带出的客户（为空表示普通新增）
+  final String custid;
+  final String custname;
+
+  /// 未结单据所属机构（为空时由用户手动选择机构）
+  final String bsid;
+  final String bstorename;
 
   @override
   State<CustomerPayEditPage> createState() => _CustomerPayEditPageState();
@@ -130,8 +145,33 @@ class _CustomerPayEditPageState extends State<CustomerPayEditPage> {
         _userCode = userMap['code']?.toString() ?? '';
       }
     } catch (_) {}
-    if (_isEdit) _loadData();
+    if (_isEdit) {
+      _loadData();
+    } else if (widget.custid.isNotEmpty) {
+      _initFromReminder();
+    }
     _refreshSnapshot();
+  }
+
+  /// 首页「未结客户单据提醒」跳转：带出客户与机构并自动加载未结单据
+  /// （对齐 Vue custPlierpayEdit 的 initQueryCust）
+  Future<void> _initFromReminder() async {
+    _custid = widget.custid;
+    _custname = widget.custname;
+    if (widget.bsid.isNotEmpty && widget.bstorename.isNotEmpty) {
+      _bsid = widget.bsid;
+      _bstorename = widget.bstorename;
+    }
+    if (_bsid.isEmpty) {
+      // 机构未带出（全部机构场景）：提示先选机构，选完自动加载账单
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Toast.show('请选择机构');
+      });
+      return;
+    }
+    await _fetchCustomerBill();
+    // 未结单据回填后重建快照，避免返回时误提示未保存
+    if (mounted) _refreshSnapshot();
   }
 
   @override

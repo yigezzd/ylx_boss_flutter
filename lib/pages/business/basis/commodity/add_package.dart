@@ -23,6 +23,8 @@ class AddPackagePage extends StatefulWidget {
     this.basicUnit = '',
     this.productName = '',
     this.mainPrices = const {},
+    this.fdDisabled = false,
+    this.unitDisabled = false,
   });
 
   /// 编辑模式传入已有数据，null 为新增
@@ -46,12 +48,22 @@ class AddPackagePage extends StatefulWidget {
   /// 主商品价格（inprice/sellprice/mprice1-3/pfprice1-3），包装数量失焦自动补价用
   final Map<String, dynamic> mainPrices;
 
+  /// 分店编辑已有商品（对齐小程序 addpackage.vue isFdDisabled）：
+  /// 包装条码/自编码/单位/数量/包装名称只读且不可删除，各价格仍可修改
+  final bool fdDisabled;
+
+  /// 禁用包装单位切换（对齐 Web package.vue isUnitDisabled：分店或配送中心）
+  final bool unitDisabled;
+
   @override
   State<AddPackagePage> createState() => _AddPackagePageState();
 }
 
 class _AddPackagePageState extends State<AddPackagePage> {
   bool get _isEdit => widget.editData != null;
+
+  /// 包装单位不可切换：分店或配送中心
+  bool get _unitReadOnly => widget.fdDisabled || widget.unitDisabled;
 
   final _barcodeCtrl = TextEditingController();
   final _codeCtrl = TextEditingController();
@@ -390,21 +402,35 @@ class _AddPackagePageState extends State<AddPackagePage> {
                 _buildTextField(_barcodeCtrl, '包装条码',
                     hint: '请输入包装条码',
                     required: true,
+                    readOnly: widget.fdDisabled,
                     keyboard: TextInputType.number,
-                    suffix: GestureDetector(
-                      onTap: _scanBarcode,
-                      child: const Icon(Icons.qr_code_scanner, size: 20, color: Color(0xFF666666)),
-                    )),
+                    suffix: widget.fdDisabled
+                        ? null
+                        : GestureDetector(
+                            onTap: _scanBarcode,
+                            child: const Icon(Icons.qr_code_scanner,
+                                size: 20, color: Color(0xFF666666)),
+                          )),
                 const Divider(height: 1, color: Color(0xFFF3F4F6)),
-                _buildTextField(_codeCtrl, '包装自编码', hint: '请输入自编码', keyboard: TextInputType.number),
+                _buildTextField(_codeCtrl, '包装自编码',
+                    hint: '请输入自编码',
+                    keyboard: TextInputType.number,
+                    readOnly: widget.fdDisabled),
                 const Divider(height: 1, color: Color(0xFFF3F4F6)),
                 _buildUnitSelect(),
                 const Divider(height: 1, color: Color(0xFFF3F4F6)),
                 _buildTextField(_numCtrl, '包装数量',
-                    hint: '请输入包装数量', required: true, decimal: true, focusNode: _numFocusNode),
+                    hint: '请输入包装数量',
+                    required: true,
+                    decimal: true,
+                    readOnly: widget.fdDisabled,
+                    focusNode: _numFocusNode),
                 const Divider(height: 1, color: Color(0xFFF3F4F6)),
                 _buildTextField(_packnameCtrl, '包装名称',
-                    hint: '请输入包装名称', required: true, maxLength: 20),
+                    hint: '请输入包装名称',
+                    required: true,
+                    maxLength: 20,
+                    readOnly: widget.fdDisabled),
                 const Divider(height: 1, color: Color(0xFFF3F4F6)),
                 _buildTextField(_inpriceCtrl, '包装进价',
                     hint: '请输入包装进价', required: true, decimal: true, focusNode: _inpriceFocusNode),
@@ -446,7 +472,7 @@ class _AddPackagePageState extends State<AddPackagePage> {
           children: [
             Expanded(
               child: GestureDetector(
-                onTap: _isEdit ? _handleDelete : () => Navigator.pop(context),
+                onTap: _isEdit && !widget.fdDisabled ? _handleDelete : () => Navigator.pop(context),
                 child: Container(
                   height: 42,
                   decoration: BoxDecoration(
@@ -454,7 +480,7 @@ class _AddPackagePageState extends State<AddPackagePage> {
                     borderRadius: BorderRadius.circular(6),
                   ),
                   alignment: Alignment.center,
-                  child: Text(_isEdit ? '删除' : '取消',
+                  child: Text(_isEdit && !widget.fdDisabled ? '删除' : '取消',
                       style: const TextStyle(fontSize: 15, color: Color(0xFF006EFF))),
                 ),
               ),
@@ -510,6 +536,7 @@ class _AddPackagePageState extends State<AddPackagePage> {
     String hint = '请输入',
     bool required = false,
     bool decimal = false,
+    bool readOnly = false,
     TextInputType? keyboard,
     Widget? suffix,
     FocusNode? focusNode,
@@ -541,13 +568,16 @@ class _AddPackagePageState extends State<AddPackagePage> {
             child: TextField(
               controller: ctrl,
               focusNode: focusNode,
+              readOnly: readOnly,
+              enabled: !readOnly,
               keyboardType: keyboard ??
                   (decimal ? const TextInputType.numberWithOptions(decimal: true) : null),
               inputFormatters: [
                 if (decimal) FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
                 if (maxLength != null) LengthLimitingTextInputFormatter(maxLength),
               ],
-              style: const TextStyle(fontSize: 13, color: Color(0xFF111827)),
+              style: TextStyle(
+                  fontSize: 13, color: readOnly ? const Color(0xFF9CA3AF) : const Color(0xFF111827)),
               textAlignVertical: TextAlignVertical.center,
               decoration: InputDecoration(
                 hintText: hint,
@@ -567,17 +597,19 @@ class _AddPackagePageState extends State<AddPackagePage> {
   // ── 包装单位选择行 ──
   Widget _buildUnitSelect() {
     return GestureDetector(
-      onTap: () async {
-        final result = await Navigator.push<Map<String, dynamic>>(
-          context,
-          MaterialPageRoute(
-            builder: (_) => SelectUnitPage(excludedUnit: widget.basicUnit),
-          ),
-        );
-        if (result != null && mounted) {
-          await _selectUnit(result);
-        }
-      },
+      onTap: _unitReadOnly
+          ? null
+          : () async {
+              final result = await Navigator.push<Map<String, dynamic>>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SelectUnitPage(excludedUnit: widget.basicUnit),
+                ),
+              );
+              if (result != null && mounted) {
+                await _selectUnit(result);
+              }
+            },
       behavior: HitTestBehavior.opaque,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -605,12 +637,16 @@ class _AddPackagePageState extends State<AddPackagePage> {
                 _unitCtrl.text.isNotEmpty ? _unitCtrl.text : '请选择',
                 style: TextStyle(
                   fontSize: 13,
-                  color:
-                      _unitCtrl.text.isNotEmpty ? const Color(0xFF111827) : const Color(0xFF006EFF),
+                  color: _unitReadOnly
+                      ? const Color(0xFF9CA3AF)
+                      : (_unitCtrl.text.isNotEmpty
+                          ? const Color(0xFF111827)
+                          : const Color(0xFF006EFF)),
                 ),
               ),
             ),
-            const Icon(Icons.chevron_right, size: 18, color: Color(0xFF9CA3AF)),
+            if (!_unitReadOnly)
+              const Icon(Icons.chevron_right, size: 18, color: Color(0xFF9CA3AF)),
           ],
         ),
       ),

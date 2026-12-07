@@ -42,21 +42,19 @@ jobs:
           flutter-version: "3.44.0"
           cache: true
 
-      - name: 生成语音识别密钥文件（从 Secrets 读取，未配置则为空）
+      - name: 生成语音识别密钥文件（从 Secrets 读取）
         env:
           VOICE_APP_KEY: ${{ secrets.VOICE_APP_KEY }}
           VOICE_ACCESS_KEY_ID: ${{ secrets.VOICE_ACCESS_KEY_ID }}
           VOICE_ACCESS_KEY_SECRET: ${{ secrets.VOICE_ACCESS_KEY_SECRET }}
         run: |
+          if [ -z "$VOICE_APP_KEY" ] || [ -z "$VOICE_ACCESS_KEY_ID" ] || [ -z "$VOICE_ACCESS_KEY_SECRET" ]; then
+            echo "::error::缺少 VOICE_APP_KEY / VOICE_ACCESS_KEY_ID / VOICE_ACCESS_KEY_SECRET，请在仓库 Settings -> Secrets 中配置"
+            exit 1
+          fi
           mkdir -p lib/util
-          cat > lib/util/voice_secret.dart <<EOF
-          /// 本文件由 CI 自动生成，请勿提交
-          class VoiceSecret {
-            static const String appKey = '${VOICE_APP_KEY}';
-            static const String accessKeyId = '${VOICE_ACCESS_KEY_ID}';
-            static const String accessKeySecret = '${VOICE_ACCESS_KEY_SECRET}';
-          }
-          EOF
+          printf "// 本文件由 CI 自动生成，请勿提交\nclass VoiceSecret {\n  static const String appKey = '%s';\n  static const String accessKeyId = '%s';\n  static const String accessKeySecret = '%s';\n}\n" \
+            "$VOICE_APP_KEY" "$VOICE_ACCESS_KEY_ID" "$VOICE_ACCESS_KEY_SECRET" > lib/util/voice_secret.dart
 
       - name: 安装依赖
         run: flutter pub get

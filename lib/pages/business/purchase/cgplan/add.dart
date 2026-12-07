@@ -2105,10 +2105,10 @@ class _CgplanAddPageState extends State<CgplanAddPage> with LogPageMixin<CgplanA
               (r.rawData?['unitonlyid']?.toString() ?? '') == prodUnit &&
               (r.rawData?['sizeonlyid']?.toString() ?? '') == prodSize);
           if (existing >= 0) {
-            // 已存在则累加数量
-            final oldQty = double.tryParse(_items[existing].qtyController.text) ?? 0;
-            final addQty = double.tryParse(prod['qty']?.toString() ?? '1') ?? 1;
-            _items[existing].qtyController.text = MathUtils.formatDecimal(1, oldQty + addQty);
+            // 对齐 Vue onSelectProduct 合并语义：选择页返回的行整体替换已有行
+            // （选择页已预载明细行，返回值即最终数量，不再累加，否则二次选品会翻倍）
+            final newQty = double.tryParse(prod['qty']?.toString() ?? '1') ?? 1;
+            _items[existing].qtyController.text = MathUtils.formatDecimal(1, newQty);
             // 同步选择页返回的新价格（用户可能修改了价格，否则统计栏仍按旧价计算）
             // 采购价优先，为空或为 0 时回退档案进价（对齐选择页取值规则）
             final syncCgprice = double.tryParse(prod['cgprice']?.toString() ?? '') ?? 0;
@@ -2133,8 +2133,7 @@ class _CgplanAddPageState extends State<CgplanAddPage> with LogPageMixin<CgplanA
                 1, double.tryParse(row.rawData!['stockqty']?.toString() ?? '') ?? 0);
             // 对齐 Vue writeData：数量变化后重算 amt
             final price = double.tryParse(_items[existing].priceController.text) ?? 0;
-            _items[existing].amt =
-                MathUtils.formatDecimalNum(3, MathUtils.mul(oldQty + addQty, price));
+            _items[existing].amt = MathUtils.formatDecimalNum(3, MathUtils.mul(newQty, price));
           } else {
             // 采购价优先，为空或为 0 时回退档案进价（对齐选择页取值规则）
             final rowCgprice = double.tryParse(prod['cgprice']?.toString() ?? '') ?? 0;
@@ -2600,6 +2599,10 @@ class _DetailItem extends StatelessWidget {
     final name = row.nameController.text;
     final unit = row.rawData?['unit']?.toString() ?? '';
     final size = row.rawData?['size']?.toString() ?? '';
+    // 条码：barcode 优先，为空回退自编码条码
+    final String rawBarcode = row.rawData?['barcode']?.toString() ?? '';
+    final String barcode =
+        rawBarcode.isNotEmpty ? rawBarcode : (row.rawData?['selfbarcode']?.toString() ?? '');
     final price = row.priceController.text;
     final qty = row.qtyController.text;
     final rawAmt = row.amt ?? MathUtils.mul(double.tryParse(qty) ?? 0, double.tryParse(price) ?? 0);
@@ -2628,11 +2631,20 @@ class _DetailItem extends StatelessWidget {
             ],
             Expanded(
               flex: 5,
-              child: Text(
-                displayName,
-                style: const TextStyle(fontSize: 13, color: Color(0xFF111827)),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    displayName,
+                    style: const TextStyle(fontSize: 13, color: Color(0xFF111827)),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (barcode.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(barcode, style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                  ],
+                ],
               ),
             ),
             Expanded(

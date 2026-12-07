@@ -80,7 +80,10 @@ class _MyPageState extends State<MyPage> {
       } else {
         final info = await PackageInfo.fromPlatform();
         final build = info.buildNumber;
-        _appVersion = build.isNotEmpty ? '${info.version}.$build' : info.version;
+        // Android 的 versionName 已含 build 段（见 build.gradle），避免拼成五段
+        _appVersion = build.isEmpty || info.version.endsWith('.$build')
+            ? info.version
+            : '${info.version}.$build';
       }
       setState(() {});
     } catch (_) {}

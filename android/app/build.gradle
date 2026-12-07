@@ -23,7 +23,11 @@ if (flutterVersionName == null) {
     flutterVersionName = '1.0'
 }
 
-// versionName 保持纯版本号，不拼接 buildNumber，避免 PackageInfo 重复追加
+// versionName 拼上 buildNumber 成四段（如 1.0.3.100），
+// 让 Android 系统安装页「版本: 旧 → 新」也能显示第 4 位；
+// 对应地，App 内 VersionCheckUtils.getFullVersion() 在 Android 上直接使用该四段值，
+// 不再重复追加 buildNumber（否则会变成五段）
+def flutterVersionNameFull = "${flutterVersionName}.${flutterVersionCode}"
 
 def keystorePropertiesFile = rootProject.file("app/key.properties")
 def keystoreProperties = new Properties()
@@ -37,7 +41,7 @@ android {
         minSdkVersion flutter.minSdkVersion
         targetSdkVersion 35
         versionCode flutterVersionCode.toInteger()
-        versionName flutterVersionName
+        versionName flutterVersionNameFull
 
         // 极光推送：AppKey 需与 lib/push/push_config.dart 中的 appKey 保持一致
         manifestPlaceholders = [

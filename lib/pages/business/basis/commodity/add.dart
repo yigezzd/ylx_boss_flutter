@@ -87,6 +87,7 @@ const Map<String, dynamic> _formDefault = {
   'freepriceflag': 0,
   'saleweighflag': 0,
   'nousecouponsflag': 0,
+  'checkpfreturnflag': 0,
   'promotionflag': 1,
   'home': '',
   'itemstatus': 2,
@@ -158,12 +159,97 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
       widget.productData != null &&
       (widget.productData!['productid']?.toString().isNotEmpty ?? false);
 
-  /// 只读模式：新品申请流程下，已审核(3) 或已驳回(4) 状态禁止编辑
-  bool get _isReadOnly {
+  /// 新品申请锁定：已审核(3) 或已驳回(4) 状态禁止编辑
+  bool get _applyReadOnly {
     final isApplyMode = widget.applynewflag != null;
     final status = widget.status?.toString();
     return isApplyMode && (status == '3' || status == '4');
   }
+
+  /// 分店编辑已有商品：基础信息不可修改（仅价格可改），对齐 Web/小程序 isFdDisabled
+  bool get _isFdDisabled {
+    if (!_isEdit) return false;
+    try {
+      final storeStr = SpUtil.getString('store') ?? '';
+      if (storeStr.isEmpty) return false;
+      final s = jsonDecode(storeStr) as Map<String, dynamic>;
+      return s['id']?.toString() != s['spid']?.toString();
+    } catch (_) {}
+    return false;
+  }
+
+  /// 图片/多规格/包装等仅受分店限制，对齐 Web image.vue、size.vue、pack.vue 的 isFdDisabled
+  bool get _fdReadOnly => _applyReadOnly || _isFdDisabled;
+
+  /// 配送中心门店（storetype == 3），对齐 Web package.vue
+  bool get _isStoreType3 {
+    try {
+      final storeStr = SpUtil.getString('store') ?? '';
+      if (storeStr.isEmpty) return false;
+      final s = jsonDecode(storeStr) as Map<String, dynamic>;
+      return s['storetype']?.toString() == '3';
+    } catch (_) {}
+    return false;
+  }
+
+  /// 包装单位切换只读：分店或配送中心禁用，对齐 Web package.vue isUnitDisabled
+  bool get _isUnitDisabled => _isFdDisabled || _isStoreType3;
+
+  /// 分类编辑范围（数据权限）：3=进价及零售价，4=仅零售价，5=仅进价
+  int _typeModifyType = 0;
+  bool get _isModifyRestricted => _isEdit && [3, 4, 5].contains(_typeModifyType);
+
+  /// 只读模式：新品申请锁定 + 分店编辑已有商品 + 分类编辑范围受限
+  /// 对齐 Web basis.vue baseFieldDisabled / more.vue moreFieldDisabled
+  bool get _isReadOnly => _fdReadOnly || _isModifyRestricted;
+
+  /// 商品状态及商品参数开关的只读模式：仅受分类编辑范围限制，不受分店限制（分店可改）
+  /// 对齐 Web basis.vue 中这 13 项仅使用 isModifyRestricted
+  bool get _isModifyOnlyReadOnly => _applyReadOnly || _isModifyRestricted;
+
+  /// 系统参数「允许修改商品价格」(changeProductPriceFlag) 为 0 且编辑已有商品时价格不可修改
+  bool get _changeProductPriceDisabled {
+    final p = int.tryParse(_readLoginCfg()['changeProductPriceFlag']?.toString() ?? '') ?? 1;
+    return _isEdit && p != 1;
+  }
+
+  /// 是否允许修改毛利率（changeProductMarginFlag=0 时不允许），对齐 Web basis.vue
+  bool get _changeProductMarginDisabled =>
+      int.tryParse(_readLoginCfg()['changeProductMarginFlag']?.toString() ?? '1') == 0;
+
+  /// 特价打包商品（itemtype=8）不允许修改进价/零售价/其他价格，对齐 Web basis.vue productBaleflag
+  bool get _productBaleflag => _isEdit && _formItemtype == 8;
+
+  /// 门店库存商品（isokstore=1 且为分店）不允许修改供应商，对齐 Web basis.vue isokstore
+  bool get _isokstore => _form['isokstore']?.toString() == '1' && !_isZd;
+
+  /// 总店且商品已审核库存时不允许修改物流模式/储存方式，对齐 Web basis.vue
+  bool get _isStoreLocked {
+    if (_form['isOK']?.toString() != '1') return false;
+    try {
+      final storeStr = SpUtil.getString('store') ?? '';
+      if (storeStr.isEmpty) return false;
+      final s = jsonDecode(storeStr) as Map<String, dynamic>;
+      return s['storetype']?.toString() == '0';
+    } catch (_) {}
+    return false;
+  }
+
+  /// 进货价禁用：对齐 Web inpriceDisabled（分类仅改零售价=4 时禁止）
+  bool get _inpriceDisabled =>
+      _changeProductPriceDisabled ||
+      _productBaleflag ||
+      (_isModifyRestricted && _typeModifyType == 4);
+
+  /// 零售价禁用：对齐 Web sellpriceDisabled（分类仅改进价=5 时禁止）
+  bool get _sellpriceDisabled =>
+      _changeProductPriceDisabled ||
+      _productBaleflag ||
+      (_isModifyRestricted && _typeModifyType == 5);
+
+  /// 其他价格禁用（毛利率/配送价/最低售价/会员价/批发价）：对齐 Web otherPriceDisabled
+  bool get _otherPriceDisabled =>
+      _changeProductPriceDisabled || _productBaleflag || _isModifyRestricted;
 
   /// 是否为新品申请模式
   bool get _isApplyMode => widget.applynewflag != null;
@@ -552,6 +638,8 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
           // 加载后按 itemtype/packagSettingMode 同步 Tab 数量
           _syncTabController();
         });
+        // 拉取分类树，同步分类编辑范围（modifytype）与是否允许修改（modifyflag）
+        _loadTypePermission(_form['typeid']?.toString() ?? data['typeid']?.toString() ?? '');
       }
     }).whenComplete(() {
       if (mounted) setState(() => _detailLoading = false);
@@ -1243,6 +1331,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
       'freepriceflag': _form['freepriceflag'] ?? 0,
       'saleweighflag': _form['saleweighflag'] ?? 0,
       'nousecouponsflag': _form['nousecouponsflag'] ?? 0,
+      'checkpfreturnflag': _form['checkpfreturnflag'] ?? 0,
       'promotionflag': _form['promotionflag'] ?? 0,
       'home': _form['home']?.toString().trim() ?? '',
       'itemstatus': _form['itemstatus'] ?? 2,
@@ -1280,9 +1369,50 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
     return params;
   }
 
+  /// 拉取分类树，同步分类的 modifytype（编辑范围）与 modifyflag（是否允许修改）
+  /// 对齐 Web/小程序 edit.vue getTypeAllList
+  void _loadTypePermission(String typeid) {
+    if (typeid.isEmpty) return;
+    request(HttpApi.typeGetListandCode, {
+      'field': 'typeid',
+      'type': 'asc',
+      'is_page': 0,
+      'stopflag': 0,
+    }).then((result) {
+      if (!mounted) return;
+      final data = result['data'];
+      final list = (data is Map ? data['alllist'] : null) as List? ?? [];
+      Map<String, dynamic>? matched;
+      for (final item in list) {
+        if (item is Map && item['typeid']?.toString() == typeid) {
+          matched = Map<String, dynamic>.from(item);
+          break;
+        }
+      }
+      final m = matched;
+      if (m == null) return;
+      setState(() {
+        // 优先取分类列表中的 modifytype，若无则回退商品接口返回的 modifytype
+        _typeModifyType = int.tryParse(m['modifytype']?.toString() ?? '') ??
+            int.tryParse(_form['modifytype']?.toString() ?? '') ??
+            0;
+        if (m['modifyflag'] != null) {
+          _form['modifyflag'] = m['modifyflag'];
+        }
+      });
+    });
+  }
+
+  /// 分类不允许修改（modifyflag=0）且非总店管理员时禁止保存/删除
+  bool get _modifyflagBlocked => _isEdit && !_isZd && _form['modifyflag']?.toString() == '0';
+
   // =================== 提交保存 ===================
   void _submit() {
     if (!_checkPerm(_isEdit ? 'edit' : 'add')) return;
+    if (_modifyflagBlocked) {
+      Toast.show('该商品所属分类不允许修改');
+      return;
+    }
     if (!_validate()) return;
     final params = _buildParams();
 
@@ -1386,6 +1516,10 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
   Future<void> _deleteProduct() async {
     if (_productData == null) return;
     if (!_checkPerm('delete')) return;
+    if (_modifyflagBlocked) {
+      Toast.show('该商品所属分类不允许删除');
+      return;
+    }
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1813,7 +1947,8 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
               label: '供应商',
               required: true,
               value: _supDisplayName,
-              enabled: !_isReadOnly,
+              // 供应商只受分类编辑范围限制（分店可改），对齐 Web basis.vue bolHandle
+              enabled: !_isModifyOnlyReadOnly && !_isokstore,
               labelWidth: 90,
               onTap: () async {
                 final result = await SelectSupplierPage.show(
@@ -1856,7 +1991,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
               _buildNumberField(
                   controller: _inpriceController,
                   label: '进货价',
-                  readOnly: _isReadOnly,
+                  readOnly: _applyReadOnly || _inpriceDisabled,
                   focusNode: _inpriceFocusNode,
                   onChanged: (_) => _onInpriceChanged()),
               kDivider,
@@ -1865,7 +2000,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
             _buildNumberField(
                 controller: _sellpriceController,
                 label: '零售价',
-                readOnly: _isReadOnly,
+                readOnly: _applyReadOnly || _sellpriceDisabled,
                 focusNode: _sellpriceFocusNode,
                 onChanged: (_) => _onSellpriceChanged()),
             kDivider,
@@ -1875,7 +2010,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
                   controller: _grossrateController,
                   label: '毛利率(%)',
                   hint: '自动计算',
-                  readOnly: _isReadOnly,
+                  readOnly: _applyReadOnly || _otherPriceDisabled || _changeProductMarginDisabled,
                   focusNode: _grossrateFocusNode,
                   onChanged: (_) => _onGrossrateChanged())
             else
@@ -1886,7 +2021,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
               _buildNumberField(
                   controller: _pspriceController,
                   label: '配送价',
-                  readOnly: _isReadOnly,
+                  readOnly: _applyReadOnly || _otherPriceDisabled,
                   focusNode: _pspriceFocusNode),
               kDivider,
             ],
@@ -1894,14 +2029,14 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
             _buildNumberField(
                 controller: _minsellpriceController,
                 label: '最低售价',
-                readOnly: _isReadOnly,
+                readOnly: _applyReadOnly || _otherPriceDisabled,
                 focusNode: _minsellpriceFocusNode),
             kDivider,
             // 更多价格（跳转到独立页面，对齐小程序 moreprice.vue）
             _buildSelectRow(
               label: '更多价格',
               value: ' ',
-              enabled: !_isReadOnly,
+              enabled: !_applyReadOnly && !_otherPriceDisabled,
               onTap: _navigateToMorePrice,
             ),
             kDivider,
@@ -1913,7 +2048,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
               label: '物流方式',
               value: (_form['pstype'] ?? 1) as int,
               options: _psTypeOptions,
-              enabled: !_isReadOnly,
+              enabled: !_isReadOnly && !_isStoreLocked,
               onChanged: (v) => _setIntField('pstype', v),
             ),
             kDivider,
@@ -1922,7 +2057,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
               label: '存储方式',
               value: (_form['memorytype'] ?? 1) as int,
               options: _memoryTypeOptions,
-              enabled: !_isReadOnly,
+              enabled: !_isReadOnly && !_isStoreLocked,
               onChanged: (v) => _setIntField('memorytype', v),
             ),
             kDivider,
@@ -1988,7 +2123,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
 
   // =================== 更多价格页面导航（对齐小程序 moreprice.vue）===================
   Future<void> _navigateToMorePrice() async {
-    if (_isReadOnly) return;
+    if (_applyReadOnly) return;
     final result = await Navigator.push<Map<String, String>>(
       context,
       MaterialPageRoute(
@@ -1999,7 +2134,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
           pfprice1: _pfprice1Controller.text,
           pfprice2: _pfprice2Controller.text,
           pfprice3: _pfprice3Controller.text,
-          readOnly: _isReadOnly,
+          readOnly: _applyReadOnly || _otherPriceDisabled,
         ),
       ),
     );
@@ -2143,7 +2278,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
                 {'label': '停购', 'value': 4},
                 {'label': '停用', 'value': 5},
               ],
-              enabled: !_isReadOnly,
+              enabled: !_isModifyOnlyReadOnly,
               onChanged: (v) => _setIntField('itemstatus', v),
             ),
             kDivider,
@@ -2213,28 +2348,28 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
             _buildRightSwitchField(
               label: '单品改价/打折',
               value: (_form['changepriceflag'] ?? 0) == 1,
-              enabled: !_isReadOnly,
+              enabled: !_isModifyOnlyReadOnly,
               onChanged: (v) => _setIntField('changepriceflag', v ? 1 : 0),
             ),
             kDivider,
             _buildRightSwitchField(
               label: '整单打折',
               value: (_form['dscflag'] ?? 0) == 1,
-              enabled: !_isReadOnly,
+              enabled: !_isModifyOnlyReadOnly,
               onChanged: (v) => _setIntField('dscflag', v ? 1 : 0),
             ),
             kDivider,
             _buildRightSwitchField(
               label: '可赠送',
               value: (_form['presentflag'] ?? 0) == 1,
-              enabled: !_isReadOnly,
+              enabled: !_isModifyOnlyReadOnly,
               onChanged: (v) => _setIntField('presentflag', v ? 1 : 0),
             ),
             kDivider,
             _buildRightSwitchField(
               label: '可销售',
               value: (_form['sellflag'] ?? 0) == 1,
-              enabled: !_isReadOnly,
+              enabled: !_isModifyOnlyReadOnly,
               onChanged: (v) => _setIntField('sellflag', v ? 1 : 0),
             ),
             kDivider,
@@ -2242,14 +2377,14 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
             _buildRightSwitchField(
               label: '管理库存',
               value: (_form['stockflag'] ?? 1) == 1,
-              enabled: !_isReadOnly,
+              enabled: !_isModifyOnlyReadOnly,
               onChanged: (v) => _setIntField('stockflag', v ? 1 : 0),
             ),
             kDivider,
             _buildRightSwitchField(
               label: '参与积分',
               value: (_form['pointflag'] ?? 0) == 1,
-              enabled: !_isReadOnly,
+              enabled: !_isModifyOnlyReadOnly,
               onChanged: (v) => _setIntField('pointflag', v ? 1 : 0),
             ),
 
@@ -2258,7 +2393,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
             _buildRightSwitchField(
               label: '生鲜商品',
               value: (_form['freshflag'] ?? 0) == 1,
-              enabled: !_isReadOnly && [2, 3].contains(_form['pricetype'] ?? 1),
+              enabled: !_isModifyOnlyReadOnly && [2, 3].contains(_form['pricetype'] ?? 1),
               onChanged: (v) => _setIntField('freshflag', v ? 1 : 0),
             ),
             kDivider,
@@ -2266,7 +2401,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
             _buildRightSwitchField(
               label: '不定价商品',
               value: (_form['freepriceflag'] ?? 0) == 1,
-              enabled: !_isReadOnly,
+              enabled: !_isModifyOnlyReadOnly,
               onChanged: (v) {
                 _setIntField('freepriceflag', v ? 1 : 0);
                 if (v) _sellpriceController.text = '0';
@@ -2277,7 +2412,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
             _buildRightSwitchField(
               label: '零售销售称重',
               value: (_form['saleweighflag'] ?? 0) == 1,
-              enabled: !_isReadOnly && (_form['pricetype'] ?? 1) == 3,
+              enabled: !_isModifyOnlyReadOnly && (_form['pricetype'] ?? 1) == 3,
               onChanged: (v) => _setIntField('saleweighflag', v ? 1 : 0),
             ),
             kDivider,
@@ -2285,10 +2420,20 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
             _buildRightSwitchField(
               label: '不参与优惠',
               value: (_form['nousecouponsflag'] ?? 0) == 1,
-              enabled: !_isReadOnly,
+              enabled: !_isModifyOnlyReadOnly,
               onChanged: (v) => _setIntField('nousecouponsflag', v ? 1 : 0),
             ),
             kDivider,
+            // 限制批发退货（仅系统参数 pfreturnbyproductflag 为1时显示，对齐 Vue basis.vue v-if）
+            if (_pfReturnByProduct == 1) ...[
+              _buildRightSwitchField(
+                label: '限制批发退货',
+                value: (_form['checkpfreturnflag'] ?? 0) == 1,
+                enabled: !_isModifyOnlyReadOnly,
+                onChanged: (v) => _setIntField('checkpfreturnflag', v ? 1 : 0),
+              ),
+              kDivider,
+            ],
             _buildRightSwitchField(
               label: '管理保质期',
               value: (_form['validflag'] ?? 0) == 1,
@@ -2409,8 +2554,9 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
                         productName: _form['name']?.toString() ?? '',
                         pack: pack,
                         index: index,
-                        readOnly: _isReadOnly,
-                        onTap: _isReadOnly ? null : () => _editPackage(index),
+                        // 分店编辑已有商品仍可进入改价格（仅条码/单位/数量/名称只读），
+                        // 仅新品申请锁定态整体不可进入（对齐 Web package.vue isFdDisabled）
+                        onTap: _applyReadOnly ? null : () => _editPackage(index),
                         onDelete: () {
                           setState(() {
                             final list = List<Map<String, dynamic>>.from(_packList);
@@ -2426,7 +2572,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
                 ),
         ),
         // 新增按钮（底部，虚线边框）
-        if (!_isReadOnly)
+        if (!_fdReadOnly)
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 16),
             child: GestureDetector(
@@ -2507,6 +2653,9 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
       MaterialPageRoute(
         builder: (_) => AddPackagePage(
           editData: _packList[index],
+          // 分店编辑已有商品：包装条码/自编码/数量/名称只读，价格可改；分店或配送中心禁用单位切换
+          fdDisabled: _isFdDisabled,
+          unitDisabled: _isUnitDisabled,
           existingBarcodes: existingBarcodes,
           mainBarcode: _form['barcode']?.toString().trim() ?? '',
           specBarcodes: specBarcodes,
@@ -2554,6 +2703,8 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
             return CommodityBundlePage(
               items: _extendlistList,
               productName: _form['name']?.toString().trim() ?? '',
+              // 对齐 Web split.vue：打包商品页不受分店限制，仅新品申请锁定
+              readOnly: _applyReadOnly,
             );
           }
           if (itemtype == 10) {
@@ -2564,7 +2715,8 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
               productSize: _form['size']?.toString().trim() ?? '',
               productBarcode: _form['barcode']?.toString().trim() ?? '',
               productSellprice: _form['sellprice']?.toString() ?? '',
-              readOnly: _isReadOnly,
+              // 对齐 Web prize.vue：赠品页不受分店限制，仅新品申请锁定
+              readOnly: _applyReadOnly,
             );
           }
           return CommodityPackPage(
@@ -2572,6 +2724,8 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
             productName: _form['name']?.toString().trim() ?? '',
             productId: _form['productid']?.toString() ?? '',
             itemtype: itemtype.toString(),
+            // 对齐 Web split.vue：拆分/组装商品页不受分店限制，仅新品申请锁定
+            readOnly: _applyReadOnly,
           );
         },
       ),
@@ -2750,7 +2904,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
             key: ValueKey('pack_${index}_${row['packageid'] ?? ''}_${row['barcode'] ?? ''}'),
             row: row,
             index: index,
-            readOnly: _isReadOnly,
+            readOnly: _fdReadOnly,
             onBarcodeCommit: _handlePackBarcodeCommit,
             onDefFlagChanged: _changePackDefFlag,
             onSelectProduct: _selectPacklinkProduct,
@@ -2763,7 +2917,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
 
   /// 条码失焦/扫码后：按条码匹配关联商品并填充行（对齐 handleBarCodeBlur）
   Future<void> _handlePackBarcodeCommit(int index, String barcode) async {
-    if (_isReadOnly) return;
+    if (_fdReadOnly) return;
     if (index < 0 || index >= _packlinkpro.length) return;
     _packlinkpro[index]['barcode'] = barcode;
     try {
@@ -2849,7 +3003,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
 
   /// “+”选择关联商品（单选、仅普通商品；替换首行，对齐 onSelectPacklinkpro）
   Future<void> _selectPacklinkProduct() async {
-    if (_isReadOnly) return;
+    if (_fdReadOnly) return;
     final result = await Navigator.push<List<Map<String, dynamic>>>(
       context,
       MaterialPageRoute(
@@ -2875,7 +3029,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
 
   /// 扫码关联商品条码（对齐 scanFn）
   Future<void> _scanPacklinkBarcode(int index) async {
-    if (_isReadOnly) return;
+    if (_fdReadOnly) return;
     final code = await Navigator.push<String>(
         context, MaterialPageRoute(builder: (_) => const QrCodeScannerPage()));
     if (!mounted) return;
@@ -2935,7 +3089,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
                     ),
                   ),
                 ),
-                if (!_isReadOnly)
+                if (!_fdReadOnly)
                   Positioned(
                     top: -6,
                     right: -6,
@@ -2952,7 +3106,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
                   ),
               ],
             ),
-          ] else if (!_isReadOnly) ...[
+          ] else if (!_fdReadOnly) ...[
             GestureDetector(
               onTap: _uploading ? null : _pickAndUploadImage,
               child: Container(
@@ -3140,8 +3294,10 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
                       style: TextStyle(fontSize: 8, color: Color(0xFF006EFF), height: 1.2)),
                 ),
               ),
+            ],
+            // 一品多码入口：分店/查看时也显示（仅新品申请已审/驳回隐藏），弹窗内按 _fdReadOnly 只读
+            if (!_applyReadOnly) ...[
               const SizedBox(width: 6),
-              // 一品多码
               GestureDetector(
                 onTap: _showMultiCodeDialog,
                 child: Container(
@@ -3462,7 +3618,9 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
                 ),
               ),
             ),
-            if (!_isReadOnly) ...[
+            // 分店编辑已有商品仍可进入规格页改价格（名称/条码只读、禁增删），
+            // 仅新品申请锁定态隐藏入口（对齐 Web size.vue 分店仅隐藏操作列）
+            if (!_applyReadOnly) ...[
               Container(width: 1, height: 20, color: const Color(0xFFE5E7EB)),
               const SizedBox(width: 6),
               GestureDetector(
@@ -3532,7 +3690,8 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
               ),
             ),
             // 右侧管理链接：itemtype 2/3/4/5 → 商品明细，itemtype 8 → 特价打包商品，itemtype 10 → 兑奖换购
-            if (showLink && !_isReadOnly) ...[
+            // 分店/分类数据权限下仍可进入查看（子页限制扫码/增删，对齐 Web edit.vue Tab 仅受 itemtype 控制）
+            if (showLink && !_applyReadOnly) ...[
               const SizedBox(width: 6),
               GestureDetector(
                 onTap: _goToPackPage,
@@ -3657,6 +3816,11 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
   /// 仅条码建档（为1时不做条码重复判断，对齐后台 codeOnlyBarcodeRecord）
   int get _codeOnlyBarcodeRecord =>
       int.tryParse(_readLoginCfg()['codeOnlyBarcodeRecord']?.toString() ?? '') ?? 0;
+
+  /// 批发退货按商品控制（系统参数 pfreturnbyproductflag，为1时显示“限制批发退货”，
+  /// 对齐 Vue basis.vue isPfReturnByProduct）
+  int get _pfReturnByProduct =>
+      int.tryParse(_readLoginCfg()['pfreturnbyproductflag']?.toString() ?? '') ?? 0;
 
   /// 云商品库开关（后台设置云端保存，端侧只读判断）
   bool get _cloudProductLibraryEnabled =>
@@ -3879,7 +4043,8 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
 
   /// 一品多码弹窗（表格布局：序号/条码/操作，样式对齐收银流水 DataTable2）
   void _showMultiCodeDialog() {
-    if (_codes.isEmpty)
+    // 只读（分店/锁定/分类编辑范围受限）时不补空行，仅展示已有一品多码
+    if (_codes.isEmpty && !_isReadOnly)
       _codes = [
         {'code': ''}
       ];
@@ -3992,6 +4157,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
                                         controller: controllers[i],
                                         keyboardType: TextInputType.number,
                                         maxLength: 18,
+                                        readOnly: _isReadOnly,
                                         style: cellStyle,
                                         onTap: () {
                                           // 键盘弹出会压缩弹窗高度，等动画结束后再滚动到输入框，
@@ -4031,31 +4197,34 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
                                   child: Row(
                                     mainAxisAlignment: MainAxisAlignment.end,
                                     children: [
-                                      GestureDetector(
-                                        onTap: () {
-                                          setDialogState(() {
-                                            if (controllers.length == 1) {
-                                              controllers[0].clear();
-                                            } else {
-                                              controllers[i].dispose();
-                                              controllers.removeAt(i);
-                                            }
-                                          });
-                                        },
-                                        child: const Icon(Icons.remove_circle_outline,
-                                            size: 20, color: Color(0xFFEF4444)),
-                                      ),
-                                      if (i == controllers.length - 1) ...[
-                                        const SizedBox(width: 8),
+                                      // 分店/锁定/分类编辑范围受限时只读：不显示增删操作，仅展示已有条码
+                                      if (!_isReadOnly) ...[
                                         GestureDetector(
                                           onTap: () {
                                             setDialogState(() {
-                                              controllers.add(TextEditingController());
+                                              if (controllers.length == 1) {
+                                                controllers[0].clear();
+                                              } else {
+                                                controllers[i].dispose();
+                                                controllers.removeAt(i);
+                                              }
                                             });
                                           },
-                                          child: const Icon(Icons.add_circle_outline,
-                                              size: 20, color: Color(0xFF006EFF)),
+                                          child: const Icon(Icons.remove_circle_outline,
+                                              size: 20, color: Color(0xFFEF4444)),
                                         ),
+                                        if (i == controllers.length - 1) ...[
+                                          const SizedBox(width: 8),
+                                          GestureDetector(
+                                            onTap: () {
+                                              setDialogState(() {
+                                                controllers.add(TextEditingController());
+                                              });
+                                            },
+                                            child: const Icon(Icons.add_circle_outline,
+                                                size: 20, color: Color(0xFF006EFF)),
+                                          ),
+                                        ],
                                       ],
                                     ],
                                   ),
@@ -4066,8 +4235,8 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
                       ),
                     ),
                   ),
-                  // 键盘弹出时隐藏底部按钮行，给输入区域留足空间，避免弹窗被过度压缩
-                  if (!keyboardVisible)
+                  // 键盘弹出时隐藏底部按钮行，给输入区域留足空间，避免弹窗被过度压缩；只读（分店/锁定/分类受限）时不显示确定/取消
+                  if (!keyboardVisible && !_isReadOnly)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                       child: Row(
@@ -4145,6 +4314,8 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
           typeid: _form['typeid']?.toString() ?? '',
           packpage: _packList,
           barcode: _form['barcode']?.toString().trim() ?? '',
+          // 分店编辑已有商品：禁新增/删除规格，规格名称与条码只读，价格可改
+          fdDisabled: _isFdDisabled,
         ),
       ),
     );
@@ -4671,14 +4842,12 @@ class _PackageItem extends StatelessWidget {
     required this.index,
     required this.onDelete,
     this.onTap,
-    this.readOnly = false,
   });
   final String productName;
   final Map<String, dynamic> pack;
   final int index;
   final VoidCallback onDelete;
   final VoidCallback? onTap;
-  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -5030,7 +5199,8 @@ class _PackConfigItemState extends State<_PackConfigItem> {
               value: def,
               activeColor: const Color(0xFF006EFF),
               materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              onChanged: widget.readOnly ? null : (v) => widget.onDefFlagChanged(widget.index, v),
+              // 默认单位开关不受分店限制（对齐 Web packconfig.vue / 小程序 component/packconfig.vue）
+              onChanged: (v) => widget.onDefFlagChanged(widget.index, v),
             ),
           ),
         ],
