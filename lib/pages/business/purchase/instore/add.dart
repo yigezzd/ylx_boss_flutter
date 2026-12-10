@@ -317,7 +317,8 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
     final cgprice = double.tryParse(item['cgprice']?.toString() ?? '') ?? 0;
     final price = double.tryParse(item['price']?.toString() ?? '') ?? 0;
     if (_billtype == 3) {
-      final promotioninprice = double.tryParse(item['promotioninprice']?.toString() ?? '') ?? 0;
+      // 促销进价须在有效期内，过期/未开始视同无促销价
+      final promotioninprice = _activePromotionInprice(item);
       if (promotioninprice > 0) {
         return promotioninprice;
       }
@@ -325,11 +326,10 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
     return cgprice != 0 ? cgprice : price;
   }
 
-  /// 特价入库且存在促销进价时，录入价格会被促销价覆盖，金额需按新价格重算（对齐 PC recalcAmtByPrice）
+  /// 特价入库且促销进价在有效期内时，录入价格会被促销价覆盖，金额需按新价格重算（对齐 PC recalcAmtByPrice）
   bool _usePromotionPrice(Map<String, dynamic> item) {
     if (_billtype != 3) return false;
-    final promotioninprice = double.tryParse(item['promotioninprice']?.toString() ?? '') ?? 0;
-    return promotioninprice > 0;
+    return _activePromotionInprice(item) > 0;
   }
 
   /// 已保存数据回显取价：特价入库保留单据上的价格（用户改价不被采购价覆盖），
@@ -3384,7 +3384,8 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
       if ((row.prodid ?? '').isEmpty) continue;
       final raw = row.rawData ?? <String, dynamic>{};
       final cgprice = double.tryParse(raw['cgprice']?.toString() ?? '') ?? 0;
-      final promotioninprice = double.tryParse(raw['promotioninprice']?.toString() ?? '') ?? 0;
+      // 促销进价须在有效期内，过期/未开始视同无促销价
+      final promotioninprice = _activePromotionInprice(raw);
       final oldprice = double.tryParse(raw['oldprice']?.toString() ?? '') ?? 0;
       final curPrice = double.tryParse(row.priceController.text) ?? 0;
       // 默认取价策略：档案进价优先，其次原进价，最后沿用行上当前价
@@ -3700,6 +3701,35 @@ void _syncLevelPrice(
   if (memberPriceLevel == 3) data['mprice3'] = calcLevelPrice(cfg['productVipPrice3']) ?? mprice1;
   if (pfPriceLevel >= 2) data['pfprice2'] = calcLevelPrice(cfg['productPfPrice2']) ?? pfprice1;
   if (pfPriceLevel == 3) data['pfprice3'] = calcLevelPrice(cfg['productPfPrice3']) ?? pfprice1;
+}
+
+/// 促销进价有效期判定（对齐 Web/小程序 billtypeChange 取价）：
+/// 优先用促销进价专属时间范围，为空回退到促销整体时间范围；四个时间字段全空视为不限时（兼容旧数据）。
+/// 返回有效促销进价，未开始或已过期返回 0 表示无有效促销进价
+double _activePromotionInprice(Map<String, dynamic>? data) {
+  if (data == null) return 0;
+  final promotioninprice = double.tryParse(data['promotioninprice']?.toString() ?? '') ?? 0;
+  if (promotioninprice <= 0) return 0;
+  // 促销进价专属时间字段为空时回退到促销整体时间字段
+  String pick(String primary, String fallback) {
+    final first = (data[primary] ?? '').toString().trim();
+    return first.isNotEmpty ? first : (data[fallback] ?? '').toString().trim();
+  }
+
+  final beginTime = pick('promotioninpricebegintime', 'promotionbegintime');
+  final endTime = pick('promotioninpriceendtime', 'promotionendtime');
+  // 四个时间字段均为空视为不限时
+  if (beginTime.isEmpty && endTime.isEmpty) return promotioninprice;
+  final now = DateTime.now();
+  if (beginTime.isNotEmpty) {
+    final begin = DateTime.tryParse(beginTime);
+    if (begin != null && now.isBefore(begin)) return 0;
+  }
+  if (endTime.isNotEmpty) {
+    final end = DateTime.tryParse(endTime);
+    if (end != null && now.isAfter(end)) return 0;
+  }
+  return promotioninprice;
 }
 
 /// 明细行独立 Widget，配合 SliverList.builder 实现懒加载
@@ -4183,6 +4213,9 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
   final FocusNode _priceFocusNode = FocusNode();
   final FocusNode _sellpriceFocusNode = FocusNode();
 
+  /// 金额焦点：失焦时归一化金额精度并反算进价（对齐 Vue @blur 触发 writeData key==amt）
+  final FocusNode _amtFocusNode = FocusNode();
+
   // 仅在确认选择批次后回传库存；取消或未选择批次时保留原行库存。
   double? _batchStockqty;
 
@@ -4271,6 +4304,8 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     _sellpriceCtrl.addListener(_onSellpriceChanged);
     // 金额输入 → 标记手动修改（对齐 Vue writeData key==amt 的 _amtManual）
     _amtCtrl.addListener(_onAmtChanged);
+    // 金额失焦 → 归一化 + 反算进价（对齐 Vue @blur 触发 writeData key==amt）
+    _amtFocusNode.addListener(_onAmtBlur);
     // 进价/零售价失焦 → 按系统参数推导等级会员价/批发价
     _priceFocusNode.addListener(_onPriceFocusChanged);
     _sellpriceFocusNode.addListener(_onSellpriceFocusChanged);
@@ -4290,6 +4325,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     _remarkCtrl.dispose();
     _priceFocusNode.dispose();
     _sellpriceFocusNode.dispose();
+    _amtFocusNode.dispose();
     super.dispose();
   }
 
@@ -4354,11 +4390,21 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
 
   /// 金额反算进价（对齐 Vue writeData key==amt：price = amt / qty）
   void _applyAmtToPrice() {
+    // 金额按系统金额精度（amtLength）归一化：手动金额不再由数量×进价重算，需在此收敛小数位，
+    // 置于反算之前，保证 price 使用标准化后的金额（对齐 Vue writeData key==amt）
+    _updatingAmt = true;
+    _amtCtrl.text = MathUtils.formatDecimal(3, double.tryParse(_amtCtrl.text) ?? 0);
+    _updatingAmt = false;
     final q = double.tryParse(_qtyCtrl.text) ?? 0;
     if (q <= 0) return;
     final amt = double.tryParse(_amtCtrl.text) ?? 0;
     _amtManual = true;
     _priceCtrl.text = MathUtils.formatDecimal(2, MathUtils.divide(amt, q));
+  }
+
+  /// 金额失焦：归一化金额精度并反算进价（对齐 Vue @blur 触发 writeData key==amt）
+  void _onAmtBlur() {
+    if (!_amtFocusNode.hasFocus) _applyAmtToPrice();
   }
 
   /// 保质期商品：生产日期 + 保质天数（validday）计算有效日期（对齐 Vue handleBillBirthdate 正向）
@@ -4643,6 +4689,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                       label: '金额',
                       controller: _amtCtrl,
                       isDecimal: true,
+                      focusNode: _amtFocusNode,
                       onSubmitted: (_) => _applyAmtToPrice(),
                     ),
                     _buildDivider(),
@@ -5146,8 +5193,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
         final cgprice = result['cgprice']?.toString();
         if (cgprice != null) {
           data['cgprice'] = cgprice;
-          final promotionInprice =
-              double.tryParse(result['promotioninprice']?.toString() ?? '') ?? 0;
+          final promotionInprice = _activePromotionInprice(result);
           final price = widget.billtype == 3 && promotionInprice > 0
               ? MathUtils.formatDecimal(2, promotionInprice)
               : cgprice;
@@ -5203,8 +5249,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
         final cgprice = result['cgprice']?.toString();
         if (cgprice != null) {
           data['cgprice'] = cgprice;
-          final promotionInprice =
-              double.tryParse(result['promotioninprice']?.toString() ?? '') ?? 0;
+          final promotionInprice = _activePromotionInprice(result);
           final price = widget.billtype == 3 && promotionInprice > 0
               ? MathUtils.formatDecimal(2, promotionInprice)
               : cgprice;

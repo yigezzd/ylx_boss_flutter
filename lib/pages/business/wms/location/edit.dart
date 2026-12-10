@@ -80,6 +80,27 @@ class _WmsLocationEditPageState extends State<WmsLocationEditPage> {
 
   String get _pageTitle => _isEdit ? '编辑货位' : '新增货位';
 
+  /// 选品存储方式过滤：仓库类型 1 常温 / 2 冷藏 / 3 冷冻 与商品 memorytype 同值对应；
+  /// 零售仓(0)与未选仓库返回 null 表示不限（与 PC / 小程序口径一致）
+  int? get _memorytypeFilter {
+    final int ct = int.tryParse(_counterType) ?? 0;
+    return ct >= 1 && ct <= 3 ? ct : null;
+  }
+
+  /// 仓库温层过滤：已绑定商品的存储方式与新仓库不一致时清除，避免把不兼容温层的商品绑到货位
+  void _clearUnmatchedProduct() {
+    final int? memorytype = _memorytypeFilter;
+    if (memorytype == null || _bindProduct == null) {
+      return;
+    }
+    final int productMemorytype = int.tryParse(_pick(_bindProduct!, 'memorytype')) ?? 0;
+    if (productMemorytype < 1 || productMemorytype == memorytype) {
+      return;
+    }
+    _bindProduct = null;
+    Toast.show('已清除仓库存储方式不一致商品');
+  }
+
   @override
   void initState() {
     super.initState();
@@ -258,6 +279,8 @@ class _WmsLocationEditPageState extends State<WmsLocationEditPage> {
       // 仓库变化后清空库区（与 PC 端一致）
       _zoneId = '';
       _zoneName = '';
+      // 已绑定商品与新仓库温层不一致时自动清除（与采购入库切仓过滤商品口径一致）
+      _clearUnmatchedProduct();
     });
   }
 
@@ -351,7 +374,7 @@ class _WmsLocationEditPageState extends State<WmsLocationEditPage> {
             'itemstatus': '1,2',
             // 商品状态过滤：与 itemstatus 同时传递，带出正常(1)/新品(2)/停购(4)，与 PC 商品弹窗口径一致
             'itemstatusin': '1,2,4',
-            if (_counterType.isNotEmpty) 'memorytype': _counterType,
+            if (_memorytypeFilter != null) 'memorytype': _memorytypeFilter,
           },
           // 单选：点击即选中，确认后回传数组
           singleSelectMode: true,

@@ -128,8 +128,8 @@ class _WmsLocationListPageState extends State<WmsLocationListPage> {
       'type': '',
       'page': _page,
       'pagesize': _pageSize,
-      // 货位号/货位号名称搜索：与 PC 端 rackGood 入参一致，字段名为 locationcond
-      'locationcond': _searchController.text.trim(),
+      // 关键字搜索（商品名称/条码/自编码/货位号/货位号名称）：字段名为 searchcond
+      'searchcond': _searchController.text.trim(),
       'storeid': _storeId,
       'stockzoneid': _zoneId,
       'stopflag': _stopflag,
@@ -496,7 +496,7 @@ class _WmsLocationListPageState extends State<WmsLocationListPage> {
         onSubmitted: (_) => _retParam(),
         style: const TextStyle(fontSize: 13, color: Color(0xFF111827)),
         decoration: InputDecoration(
-          hintText: '货位号',
+          hintText: '商品名称/商品条码/自编码/货位号/货位号名称',
           hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF9CA3AF)),
           prefixIcon: const Icon(Icons.search, size: 18, color: Color(0xFF9CA3AF)),
           prefixIconConstraints: const BoxConstraints(minWidth: 30),

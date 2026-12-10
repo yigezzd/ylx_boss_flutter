@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_deer/components/select/select_store.dart';
 import 'package:flutter_deer/net/http_api.dart';
 import 'package:flutter_deer/net/http_helper.dart';
 import 'package:flutter_deer/res/constant.dart';
@@ -37,14 +38,109 @@ class _ScanPricePageState extends State<ScanPricePage> {
   /// 配送价查看权限（对齐小程序 index.vue user.pspriceflag）
   int _pspriceflag = 1;
 
+  /// 登录机构是否总店（对齐小程序 index.vue isMainStore：loginStore.id == loginStore.spid）
+  /// 仅总店可切换机构，分店固定查询本店
+  bool _isMainStore = false;
+
+  /// 机构筛选：选择机构 id 以数组回传，空数组表示全部机构（对齐小程序 index.vue sids）
+  List<int> _sids = [];
+
+  /// 当前选中机构名称（为空展示"全部机构"）
+  String _storeName = '';
+
+  /// 当前选中机构 id（用于底部抽屉回显）
+  String _activeStoreId = '';
+
   @override
   void initState() {
     super.initState();
+    _loadStoreFilter();
     _loadUserFlags();
     _searchController.addListener(_onSearchChanged);
     _focusNode.addListener(() {
       if (mounted) setState(() {});
     });
+  }
+
+  /// 初始化机构筛选（对齐小程序 index.vue：总店默认当前门店，分店固定本店）
+  void _loadStoreFilter() {
+    String loginId = '';
+    String loginSpid = '';
+    String loginName = '';
+    String activeId = '';
+    String activeName = '';
+    try {
+      final String allStr = SpUtil.getString(Constant.allLoginData) ?? '';
+      if (allStr.isNotEmpty) {
+        final dynamic decoded = jsonDecode(allStr);
+        if (decoded is Map && decoded['store'] is Map) {
+          final Map<String, dynamic> s = Map<String, dynamic>.from(decoded['store'] as Map);
+          loginId = s['id']?.toString() ?? '';
+          loginSpid = s['spid']?.toString() ?? '';
+          loginName = s['name']?.toString() ?? '';
+        }
+      }
+    } catch (_) {}
+    try {
+      final String storeStr = SpUtil.getString(Constant.store) ?? '';
+      if (storeStr.isNotEmpty) {
+        final Map<String, dynamic> s = jsonDecode(storeStr) as Map<String, dynamic>;
+        activeId = s['id']?.toString() ?? '';
+        activeName = s['name']?.toString() ?? '';
+        // 兜底：allLoginData 缺失时以当前登录门店信息为准
+        if (loginId.isEmpty) {
+          loginId = activeId;
+          loginSpid = s['spid']?.toString() ?? '';
+          loginName = activeName;
+        }
+      }
+    } catch (_) {}
+    if (loginId.isEmpty) {
+      return;
+    }
+
+    final int? loginStoreId = int.tryParse(loginId);
+    _isMainStore = loginId == loginSpid;
+    if (_isMainStore) {
+      // 总店：默认当前登录门店（cookie store），id 为空或 0 时表示全部机构
+      final int? activeStoreId = int.tryParse(activeId);
+      _activeStoreId = activeId;
+      _sids = activeStoreId != null && activeStoreId > 0 ? [activeStoreId] : [];
+      _storeName = _sids.isEmpty ? '' : activeName;
+    } else {
+      _activeStoreId = loginId;
+      _sids = loginStoreId != null && loginStoreId > 0 ? [loginStoreId] : [];
+      _storeName = loginName;
+    }
+  }
+
+  /// 选择机构（对齐小程序 index.vue jumpPge：showAllStore 支持"全部机构"）
+  Future<void> _selectStore() async {
+    FocusScope.of(context).unfocus();
+    final Map<String, dynamic>? result = await SelectStorePage.show(
+      context,
+      showAll: true,
+      initialSelectedId: _activeStoreId,
+    );
+    if (!mounted) {
+      return;
+    }
+    // 抽屉关闭（含取消）后恢复搜索框焦点，保证扫码枪输入可继续落到输入框
+    _focusNode.requestFocus();
+    if (result == null) {
+      return;
+    }
+    final String storeId = result['storeid']?.toString() ?? '';
+    final int? parsedId = int.tryParse(storeId);
+    setState(() {
+      _activeStoreId = storeId;
+      _sids = parsedId != null && parsedId > 0 ? [parsedId] : [];
+      _storeName = result['storename']?.toString() ?? '';
+    });
+    // 已有关键字时按新机构重新查询（对齐小程序 onSelectStore）
+    if (_searchController.text.trim().isNotEmpty) {
+      _searchProduct();
+    }
   }
 
   /// 从用户信息读取进价查看权限（对齐小程序 loginParamResp.inpriceflag）
@@ -141,6 +237,9 @@ class _ScanPricePageState extends State<ScanPricePage> {
           'field': 'barcode',
           'type': 'asc',
           'showrealpriceflag': 1,
+          // 机构筛选：对齐小程序 index.vue（sids 数组 + storeid 取首个机构）
+          'sids': _sids,
+          'storeid': _sids.isNotEmpty ? _sids.first : '',
         },
       );
 
@@ -295,6 +394,8 @@ class _ScanPricePageState extends State<ScanPricePage> {
               ],
             ),
           ),
+          // ── 机构筛选（仅总店可切换，对齐小程序 index.vue filter-bar）──
+          if (_isMainStore) _buildStoreFilterBar(),
           // ── 内容区域 ──
           Expanded(
             child: _isScanned
@@ -304,6 +405,40 @@ class _ScanPricePageState extends State<ScanPricePage> {
                 : _buildDefaultState(),
           ),
         ],
+      ),
+    );
+  }
+
+  // ──────────── 机构筛选栏 ────────────
+  Widget _buildStoreFilterBar() {
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      child: GestureDetector(
+        onTap: _selectStore,
+        behavior: HitTestBehavior.opaque,
+        child: Container(
+          height: 38,
+          padding: const EdgeInsets.only(left: 10, right: 8),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF5F5F5),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: const Color(0xFFE6E6E6)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _storeName.isNotEmpty ? _storeName : '全部机构',
+                  style: const TextStyle(fontSize: 13, color: Color(0xFF111827)),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const Icon(Icons.arrow_drop_down, size: 18, color: Color(0xFF999999)),
+            ],
+          ),
+        ),
       ),
     );
   }
