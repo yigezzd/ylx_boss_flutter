@@ -11,6 +11,7 @@ import 'package:flutter_deer/util/permission_utils.dart';
 import 'package:flutter_deer/util/review_config_utils.dart';
 import 'package:flutter_deer/util/review_nav_state.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
+import 'package:flutter_deer/widgets/bill_list_card.dart';
 import 'package:flutter_deer/widgets/boss_svg_icon.dart';
 import 'package:flutter_deer/widgets/date_picker_sheet.dart';
 
@@ -933,29 +934,10 @@ class _ReturnApplicationCard extends StatelessWidget {
   final Map<String, dynamic> item;
   final VoidCallback onTap;
 
-  static Color _statusColor(String? signflag) {
-    if (signflag == '1') return const Color(0xFF00A870);
-    if (signflag == '2') return const Color(0xFFFF9900);
-    if (signflag == '-1') return const Color(0xFFAAAAAA);
-    return const Color(0xFFD54B5A);
-  }
-
-  static String _statusLabel(String? signflag) {
-    if (signflag == '1') return '已审核';
-    if (signflag == '2') return '已驳回';
-    if (signflag == '-1') return '已作废';
-    return '待审核';
-  }
-
   static String _refundtypeLabel(String? refundtype) {
     if (refundtype == '1') return '配送差异';
     if (refundtype == '2') return '退货';
     return '';
-  }
-
-  static String _fmtAmt(dynamic value) {
-    final v = double.tryParse(value?.toString() ?? '0') ?? 0.0;
-    return v.toStringAsFixed(3);
   }
 
   @override
@@ -963,114 +945,32 @@ class _ReturnApplicationCard extends StatelessWidget {
     final String billno = item['billno']?.toString() ?? '-';
     final String outstorename = item['outstorename']?.toString() ?? '';
     final String instorename = item['instorename']?.toString() ?? '';
-    final String billamt = _fmtAmt(item['billamt']);
+    final String billamt = billFormatAmount(item['billamt']);
     final String createname = item['createname']?.toString() ?? '-';
     final String createtime = item['createtime']?.toString() ?? '-';
-    final String signflag = item['signflag']?.toString() ?? '';
     final String refundtypeLabel = _refundtypeLabel(item['refundtype']?.toString());
-    final Color statusColor = _statusColor(signflag);
-    final String statusLabel = _statusLabel(signflag);
+    final BillStatus status = BillStatus.quad(item['signflag']);
 
-    return GestureDetector(
+    return BillListCard(
       onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFEEEEEE), width: 0.5),
+      children: [
+        BillListRow(left: BillTitle(billno), right: BillStatusText(status: status)),
+        BillListRow(
+          left: BillSub('申请门店：$outstorename'),
+          right: BillSub('配送中心：$instorename', alignRight: true),
         ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 第1行：单号 + 配退类型标签 + 审核状态
-              Row(
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Flexible(
-                          child: Text(billno,
-                              style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFF111827)),
-                              overflow: TextOverflow.ellipsis),
-                        ),
-                        if (refundtypeLabel.isNotEmpty) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: refundtypeLabel == '配送差异'
-                                  ? const Color(0xFFEAF3FF)
-                                  : const Color(0xFFFFF4E5),
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                            child: Text(refundtypeLabel,
-                                style: TextStyle(
-                                    fontSize: 10,
-                                    color: refundtypeLabel == '配送差异'
-                                        ? const Color(0xFF006EFF)
-                                        : const Color(0xFFFF9900))),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  Text(statusLabel,
-                      style:
-                          TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: statusColor)),
-                ],
-              ),
-              const SizedBox(height: 8),
-              // 第2行：申请门店 + 配送中心
-              Row(
-                children: [
-                  Expanded(
-                    child: Text('申请门店：$outstorename',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                        overflow: TextOverflow.ellipsis),
-                  ),
-                  Expanded(
-                    child: Text('配送中心：$instorename',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                        textAlign: TextAlign.right,
-                        overflow: TextOverflow.ellipsis),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              // 第3行：单据金额 + 制单人
-              Row(
-                children: [
-                  Expanded(
-                    child: Text('单据金额：$billamt',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                        overflow: TextOverflow.ellipsis),
-                  ),
-                  Expanded(
-                    child: Text('制单人：$createname',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                        textAlign: TextAlign.right,
-                        overflow: TextOverflow.ellipsis),
-                  ),
-                ],
-              ),
-              Container(
-                height: 1,
-                color: const Color(0xFFEBEBEB),
-                margin: const EdgeInsets.symmetric(vertical: 8),
-              ),
-              // 第4行：制单时间
-              Text('制单时间：$createtime',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A))),
-            ],
-          ),
+        BillListRow(
+          left: BillSub('单据金额：$billamt'),
+          right: BillSub('制单人：$createname', alignRight: true),
         ),
-      ),
+        const BillListDivider(),
+        BillListRow(
+          left: BillSub('制单时间：$createtime'),
+          right: refundtypeLabel.isNotEmpty
+              ? BillTag(label: refundtypeLabel, color: BillCardSpec.tagBlue)
+              : null,
+        ),
+      ],
     );
   }
 }

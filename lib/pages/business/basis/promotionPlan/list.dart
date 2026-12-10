@@ -7,6 +7,7 @@ import 'package:flutter_deer/net/http_helper.dart';
 import 'package:flutter_deer/pages/business/basis/promotionPlan/edit.dart';
 import 'package:flutter_deer/util/permission_utils.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
+import 'package:flutter_deer/widgets/bill_list_card.dart';
 import 'package:flutter_deer/widgets/common_select_sheet.dart';
 import 'package:flutter_deer/widgets/date_picker_sheet.dart';
 
@@ -807,20 +808,6 @@ class _PromotionPlanCard extends StatelessWidget {
   final Map<String, dynamic> item;
   final VoidCallback onTap;
 
-  static String _statusLabel(dynamic signflag) {
-    final s = signflag?.toString() ?? '';
-    if (s.isEmpty || s == '0') return '待审核';
-    if (s == '2') return '已驳回';
-    return '已审核';
-  }
-
-  static Color _statusColor(dynamic signflag) {
-    final s = signflag?.toString() ?? '';
-    if (s.isEmpty || s == '0') return const Color(0xFFD54B5A);
-    if (s == '2') return const Color(0xFFE0620D);
-    return const Color(0xFF00A870);
-  }
-
   /// 格式化日期 YYYY-MM-DD（取前10位）
   static String _fmtDate(dynamic val) {
     final s = val?.toString() ?? '';
@@ -831,73 +818,25 @@ class _PromotionPlanCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final String billno = item['billno']?.toString() ?? '';
-    final dynamic signflag = item['signflag'];
     final String mdstore = item['mdstore']?.toString() ?? '';
     final String starttime = item['starttime']?.toString() ?? '';
     final String endtime = item['endtime']?.toString() ?? '';
     final String startdate = _fmtDate(item['startdate']);
     final String enddate = _fmtDate(item['enddate']);
-    final String statusLabel = _statusLabel(signflag);
-    final Color statusColor = _statusColor(signflag);
+    final BillStatus status = BillStatus.defaultApproved(item['signflag']);
 
-    return GestureDetector(
+    return BillListCard(
       onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFEEEEEE), width: 0.5),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 单号 + 状态
-            Row(children: [
-              Expanded(
-                child: Text('单号$billno',
-                    style: const TextStyle(
-                        fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF111827)),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  border: Border.all(color: statusColor),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(statusLabel,
-                    style:
-                        TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: statusColor)),
-              ),
-            ]),
-            const SizedBox(height: 8),
-            // 活动门店
-            if (mdstore.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text('活动门店：$mdstore',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A))),
-              ),
-            // 活动时间
-            if (starttime.isNotEmpty || endtime.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text('活动时间：$starttime 至 $endtime',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A))),
-              ),
-            // 活动日期
-            if (startdate.isNotEmpty || enddate.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text('活动日期：$startdate 至 $enddate',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A))),
-              ),
-          ],
-        ),
-      ),
+      children: [
+        BillListRow(left: BillTitle('单号$billno'), right: BillStatusText(status: status)),
+        if (mdstore.isNotEmpty) BillListRow(left: BillSub('活动门店：$mdstore')),
+        if (starttime.isNotEmpty || endtime.isNotEmpty)
+          BillListRow(left: BillSub('活动时间：$starttime 至 $endtime')),
+        if (startdate.isNotEmpty || enddate.isNotEmpty) ...[
+          const BillListDivider(),
+          BillListRow(left: BillSub('活动日期：$startdate 至 $enddate')),
+        ],
+      ],
     );
   }
 }

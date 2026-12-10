@@ -153,6 +153,8 @@ class _LabelPrintHomePageState extends State<LabelPrintHomePage> {
             'is_page': 1,
             'page': 1,
             'pagesize': 10,
+            // 与小程序 printing/index.vue 一致：只查启用/停售商品（1,2），过滤已删除商品
+            'itemstatus': '1,2',
           },
           true);
 

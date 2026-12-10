@@ -86,6 +86,7 @@ class SelectWarehousePage extends StatelessWidget {
           'counterid': item['counterid']?.toString() ?? '',
           'countername': name,
           'countertype': item['countertype']?.toString() ?? '',
+          'countercode': item['countercode']?.toString() ?? '',
         };
       },
     );
@@ -108,6 +109,7 @@ class SelectWarehousePage extends StatelessWidget {
             'counterid': item['counterid']?.toString() ?? '',
             'countername': name,
             'countertype': item['countertype']?.toString() ?? '',
+            'countercode': item['countercode']?.toString() ?? '',
           };
           onTap?.call(selected);
           return selected;

@@ -9,8 +9,8 @@ class HttpApi {
   // static const String baseUrlYlx = 'http://192.168.8.62:9099/LxSvr/web/'; // 朱远杰
   // static const String baseUrlYlx = 'http://192.168.8.41:9099/LxSvr/web/'; // 杨潇
   //static const String baseUrlYlx = 'http://192.168.8.48:9099/LxSvr/web/'; // ljh
-  static const String baseUrlYlx = 'http://dev.bypos.net/LxSvr/web/';
-  // static const String baseUrlYlx = 'https://yun.bypos.net/LxSvr/web/';
+  // static const String baseUrlYlx = 'http://dev.bypos.net/LxSvr/web/';
+  static const String baseUrlYlx = 'https://yun.bypos.net/LxSvr/web/';
 
   /// 获取门店列表（登录第一步）
   static const String getLoginList = 'getLoginList';
@@ -402,6 +402,7 @@ class HttpApi {
   static const String stockplanGetInfo = 'stockplan/getInfo';
   static const String stockplanSave = 'stockplan/save';
   static const String stockplanDelBill = 'stockplan/delBill';
+  static const String stockplanLockStockPlan = 'stockplan/lockStockPlan'; // 盘点锁定
 
   /// 预盘单
   static const String stockprecheckFindList = 'stockprecheck/findList';

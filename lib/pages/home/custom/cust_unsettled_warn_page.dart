@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_deer/net/http_api.dart';
 import 'package:flutter_deer/net/http_helper.dart';
 import 'package:flutter_deer/pages/business/finance/customer_pay/edit.dart';
+import 'package:flutter_deer/res/constant.dart';
 import 'package:flutter_deer/util/permission_utils.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
 import 'package:sp_util/sp_util.dart';
@@ -30,7 +31,7 @@ class _CustUnsettledWarnPageState extends State<CustUnsettledWarnPage> {
 
   Future<void> _loadData() async {
     try {
-      // 数量 / 天数 / 列表均来自首页同一接口（对齐 Vue custUnsettledWarn）
+      // 数量 / 列表来自首页同一接口；超过天数取系统设置 custUnsettledBillRemindDay（对齐 Vue custUnsettledWarn）
       final res = await request(HttpApi.getIndexTipTotal, <String, dynamic>{});
       final data = res['data'];
       if (data is Map<String, dynamic>) {
@@ -39,12 +40,28 @@ class _CustUnsettledWarnPageState extends State<CustUnsettledWarnPage> {
           _list = _castList(raw);
         }
         _totalCount = int.tryParse(data['custunsettledcount']?.toString() ?? '0') ?? 0;
-        _day = data['custunsettledday']?.toString() ?? '';
+        // 超过天数以系统设置 custUnsettledBillRemindDay 为准
+        _day = _loginParamValue('custUnsettledBillRemindDay');
       }
     } catch (_) {}
     if (mounted) {
       setState(() => _loading = false);
     }
+  }
+
+  /// 读取登录参数缓存 loginParamResp 中指定 key 的字符串值（缺失或异常时返回空串）
+  static String _loginParamValue(String key) {
+    try {
+      final str = SpUtil.getString(Constant.loginParamResp) ?? '';
+      if (str.isEmpty) {
+        return '';
+      }
+      final cfg = jsonDecode(str);
+      if (cfg is Map) {
+        return cfg[key]?.toString() ?? '';
+      }
+    } catch (_) {}
+    return '';
   }
 
   static List<Map<String, dynamic>> _castList(List<dynamic> raw) {
@@ -156,7 +173,9 @@ class _CustUnsettledWarnPageState extends State<CustUnsettledWarnPage> {
 
   /// 未结单据摘要卡（对齐 Vue 顶部摘要）
   Widget _buildSummary() {
-    final suffix = _day.isNotEmpty ? '超过$_day天' : '';
+    // 超过天数取系统设置 custUnsettledBillRemindDay，未配置或为 0 时不展示
+    final days = int.tryParse(_day) ?? 0;
+    final suffix = days > 0 ? '超过$days天' : '';
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -191,10 +210,35 @@ class _UnsettledCard extends StatelessWidget {
   final Map<String, dynamic> item;
   final VoidCallback? onTap;
 
+  /// 客户显示：[编号]名称（编号缺失或名称已带编号时只显示名称）
+  static String _custLabel(Map<String, dynamic> item) {
+    var code = '';
+    for (final key in const ['custcode', 'code', 'custno']) {
+      final value = item[key]?.toString().trim() ?? '';
+      if (value.isNotEmpty) {
+        code = value;
+        break;
+      }
+    }
+    final name = item['custname']?.toString() ?? '--';
+    if (code.isEmpty || name.startsWith('[')) {
+      return name;
+    }
+    return '[$code]$name';
+  }
+
+  /// 单据名称只显示一个：接口 billtypes 可能返回多个单据类型（逗号分隔），取第一个
+  static String _firstBillType(String billtypes) {
+    final first = billtypes
+        .split(RegExp('[,，、;；]'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    return first.isEmpty ? '--' : first.first;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final custname = item['custname']?.toString() ?? '--';
-    final billtypes = item['billtypes']?.toString() ?? '--';
     final lastbilldate = item['lastbilldate']?.toString() ?? '--';
     return GestureDetector(
       onTap: onTap,
@@ -215,7 +259,7 @@ class _UnsettledCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    custname,
+                    _custLabel(item),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -226,12 +270,12 @@ class _UnsettledCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '单据名称：$billtypes',
+                    '单据名称：${_firstBillType(item['billtypes']?.toString() ?? '')}',
                     style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '最后一个单据时间：$lastbilldate',
+                    '最后单据时间：$lastbilldate',
                     style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
                   ),
                 ],

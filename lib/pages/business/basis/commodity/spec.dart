@@ -153,28 +153,29 @@ class _CommoditySpecPageState extends State<CommoditySpecPage> {
       bottomNavigationBar: widget.fdDisabled
           ? null
           : Padding(
-        padding: EdgeInsets.only(
-          left: 16,
-          right: 16,
-          top: 8,
-          bottom: MediaQuery.of(context).padding.bottom + 12,
-        ),
-        child: GestureDetector(
-          onTap: () => _addOrEditSpec(),
-          child: Container(
-            height: 46,
-            decoration: BoxDecoration(
-              color: const Color(0xFF006EFF),
-              borderRadius: BorderRadius.circular(8),
+              padding: EdgeInsets.only(
+                left: 16,
+                right: 16,
+                top: 8,
+                bottom: MediaQuery.of(context).padding.bottom + 12,
+              ),
+              child: GestureDetector(
+                onTap: () => _addOrEditSpec(),
+                child: Container(
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF006EFF),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Text(
+                    '新增规格',
+                    style:
+                        TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: Colors.white),
+                  ),
+                ),
+              ),
             ),
-            alignment: Alignment.center,
-            child: const Text(
-              '新增规格',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: Colors.white),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

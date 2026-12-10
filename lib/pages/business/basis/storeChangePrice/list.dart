@@ -7,6 +7,7 @@ import 'package:flutter_deer/net/http_helper.dart';
 import 'package:flutter_deer/pages/business/basis/storeChangePrice/edit.dart';
 import 'package:flutter_deer/util/permission_utils.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
+import 'package:flutter_deer/widgets/bill_list_card.dart';
 import 'package:flutter_deer/widgets/date_picker_sheet.dart';
 
 /// 门店调价单 - 列表页
@@ -717,88 +718,25 @@ class _StoreChangePriceCard extends StatelessWidget {
   final Map<String, dynamic> item;
   final VoidCallback onTap;
 
-  static String _statusLabel(dynamic signflag) {
-    final s = signflag?.toString() ?? '';
-    if (s.isEmpty || s == '0') return '待审核';
-    if (s == '2') return '已驳回';
-    return '已审核';
-  }
-
-  static Color _statusColor(dynamic signflag) {
-    final s = signflag?.toString() ?? '';
-    if (s.isEmpty || s == '0') return const Color(0xFFD54B5A);
-    if (s == '2') return const Color(0xFFE0620D);
-    return const Color(0xFF00A870);
-  }
-
   @override
   Widget build(BuildContext context) {
     final String billno = item['billno']?.toString() ?? '';
-    final dynamic signflag = item['signflag'];
     final String mdstorename = item['mdstorename']?.toString() ?? '';
     final String createname = item['createname']?.toString() ?? '';
     final String createtime = item['createtime']?.toString() ?? '';
-    final String statusLabel = _statusLabel(signflag);
-    final Color statusColor = _statusColor(signflag);
+    final BillStatus status = BillStatus.defaultApproved(item['signflag']);
 
-    return GestureDetector(
+    return BillListCard(
       onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFEEEEEE), width: 0.5),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 单号 + 状态
-            Row(children: [
-              Expanded(
-                child: Text('单号$billno',
-                    style: const TextStyle(
-                        fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF111827)),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  border: Border.all(color: statusColor),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(statusLabel,
-                    style:
-                        TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: statusColor)),
-              ),
-            ]),
-            const SizedBox(height: 8),
-            // 生效门店
-            if (mdstorename.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text('生效门店：$mdstorename',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A))),
-              ),
-            // 制单人
-            if (createname.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text('制单人：$createname',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A))),
-              ),
-            // 制单时间
-            if (createtime.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text('制单时间：$createtime',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A))),
-              ),
-          ],
-        ),
-      ),
+      children: [
+        BillListRow(left: BillTitle('单号$billno'), right: BillStatusText(status: status)),
+        if (mdstorename.isNotEmpty) BillListRow(left: BillSub('生效门店：$mdstorename')),
+        if (createname.isNotEmpty) BillListRow(left: BillSub('制单人：$createname')),
+        if (createtime.isNotEmpty) ...[
+          const BillListDivider(),
+          BillListRow(left: BillSub('制单时间：$createtime')),
+        ],
+      ],
     );
   }
 }

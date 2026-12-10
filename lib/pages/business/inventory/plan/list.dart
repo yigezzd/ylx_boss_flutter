@@ -9,6 +9,7 @@ import 'package:flutter_deer/util/file_log_writer.dart';
 import 'package:flutter_deer/util/permission_utils.dart';
 import 'package:flutter_deer/util/review_nav_state.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
+import 'package:flutter_deer/widgets/bill_list_card.dart';
 import 'package:flutter_deer/widgets/boss_svg_icon.dart';
 import 'package:flutter_deer/widgets/date_picker_sheet.dart';
 
@@ -825,18 +826,6 @@ class _PlanCard extends StatelessWidget {
   final Map<String, dynamic> item;
   final VoidCallback onTap;
 
-  static Color _statusColor(String? signflag) {
-    if (signflag == '1') return const Color(0xFF00A870); // 已盘点
-    if (signflag == '2') return const Color(0xFF09B8EE); // 盘点中
-    return const Color(0xFFD54B5A); // 待盘点
-  }
-
-  static String _statusLabel(String? signflag) {
-    if (signflag == '1') return '已盘点';
-    if (signflag == '2') return '盘点中';
-    return '待盘点';
-  }
-
   @override
   Widget build(BuildContext context) {
     final String planname = item['planname']?.toString() ?? '-';
@@ -844,74 +833,23 @@ class _PlanCard extends StatelessWidget {
     final String billno = item['billno']?.toString() ?? '-';
     final String createname = item['createname']?.toString() ?? '-';
     final String createtime = item['createtime']?.toString() ?? '-';
-    final String signflag = item['signflag']?.toString() ?? '';
-    final Color statusColor = _statusColor(signflag);
-    final String statusLabel = _statusLabel(signflag);
+    final BillStatus status = BillStatus.inventoryPlan(item['signflag']);
 
-    return GestureDetector(
+    return BillListCard(
       onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFEEEEEE), width: 0.5),
+      children: [
+        BillListRow(
+          left: BillTitle(planname),
+          right: BillStatusText(status: status),
         ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(children: [
-                Expanded(
-                  child: Text(planname,
-                      style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF111827))),
-                ),
-                Text(statusLabel,
-                    style:
-                        TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: statusColor)),
-              ]),
-              const SizedBox(height: 8),
-              Row(children: [
-                Expanded(
-                  child: Text('盘点机构：$storename',
-                      style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                      overflow: TextOverflow.ellipsis),
-                ),
-              ]),
-              const SizedBox(height: 6),
-              Row(children: [
-                Expanded(
-                  child: Text('盘点单号：$billno',
-                      style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                      overflow: TextOverflow.ellipsis),
-                ),
-              ]),
-              const SizedBox(height: 6),
-              Row(children: [
-                Expanded(
-                  child: Text('制单人：$createname',
-                      style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                      overflow: TextOverflow.ellipsis),
-                ),
-              ]),
-              Container(
-                height: 1,
-                color: const Color(0xFFEBEBEB),
-                margin: const EdgeInsets.symmetric(vertical: 8),
-              ),
-              Row(children: [
-                Expanded(
-                  child: Text('制单时间：$createtime',
-                      style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                      overflow: TextOverflow.ellipsis),
-                ),
-              ]),
-            ],
-          ),
+        BillListRow(
+          left: BillSub('盘点机构：$storename'),
+          right: BillSub('盘点单号：$billno', alignRight: true),
         ),
-      ),
+        BillListRow(left: BillSub('制单人：$createname')),
+        const BillListDivider(),
+        BillListRow(left: BillSub('制单时间：$createtime')),
+      ],
     );
   }
 }

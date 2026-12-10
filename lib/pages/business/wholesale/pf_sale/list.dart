@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -8,11 +9,15 @@ import 'package:flutter_deer/net/http_helper.dart';
 import 'package:flutter_deer/pages/business/wholesale/pf_sale/edit.dart';
 import 'package:flutter_deer/pages/business/wholesale/select/select_customer.dart';
 import 'package:flutter_deer/pages/business/wholesale/select/select_salesperson.dart';
+import 'package:flutter_deer/res/constant.dart';
 import 'package:flutter_deer/util/file_log_writer.dart';
 import 'package:flutter_deer/util/permission_utils.dart';
+import 'package:flutter_deer/util/review_config_utils.dart';
 import 'package:flutter_deer/util/review_nav_state.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
+import 'package:flutter_deer/widgets/bill_list_card.dart';
 import 'package:flutter_deer/widgets/boss_svg_icon.dart';
+import 'package:sp_util/sp_util.dart';
 
 class PfSaleListPage extends StatefulWidget {
   const PfSaleListPage({super.key});
@@ -27,6 +32,9 @@ class _PfSaleListPageState extends State<PfSaleListPage>
   String get logPageName => '批发销售列表';
 
   late TabController _tabController;
+
+  /// 是否显示"已驳回" tab（按审批配置动态决定，对齐 Vue reviewBillTypeList）
+  bool _showRejectedTab = false;
 
   int _statusIndex = 0; // 0=全部 1=待审核 2=已审核 3=已驳回
   int _page = 1;
@@ -61,18 +69,13 @@ class _PfSaleListPageState extends State<PfSaleListPage>
   void initState() {
     super.initState();
     _statusIndex = ReviewNavState.consumePendingStatusIndex();
-    _tabController = TabController(length: 4, vsync: this, initialIndex: _statusIndex);
-    _tabController.addListener(() {
-      if (!_tabController.indexIsChanging) {
-        setState(() {
-          _statusIndex = _tabController.index;
-          _page = 1;
-          _hasMore = true;
-          _list = [];
-        });
-        _loadData();
-      }
-    });
+    // 先按 3 个 tab 初始化，"已驳回"由审批配置决定是否补齐
+    _tabController = TabController(
+      length: 3,
+      vsync: this,
+      initialIndex: _statusIndex > 2 ? 0 : _statusIndex,
+    );
+    _tabController.addListener(_onTabChanged);
 
     final now = DateTime.now();
     _endDate = now;
@@ -80,11 +83,67 @@ class _PfSaleListPageState extends State<PfSaleListPage>
 
     _scrollController.addListener(_onScroll);
     logEnter();
+    // 默认勾选当前登录机构（对齐 Vue paramsD: sids=[store.id]）
+    _loadDefaultStore();
     if (!PermissionUtils.checkPermission('012301', showTip: false)) {
       Toast.show('你无权查看批发销售，请在后台修改权限');
       return;
     }
+    // 先拉审批配置决定是否展示"已驳回"，再加载列表
+    _loadReviewConfig();
+  }
+
+  void _onTabChanged() {
+    if (_tabController.indexIsChanging) return;
+    setState(() {
+      _statusIndex = _tabController.index;
+      _page = 1;
+      _hasMore = true;
+      _list = [];
+    });
     _loadData();
+  }
+
+  /// 对齐 Vue reviewBillTypeList 动态判断是否显示"已驳回" tab
+  Future<void> _loadReviewConfig() async {
+    final bool show = await ReviewConfigUtils.shouldShowRejectedTab('批发销售单');
+    if (!mounted) return;
+    if (show) _applyTabCount(4);
+    _loadData();
+  }
+
+  /// 刷新时重评审批配置（对齐 Vue onShow 重新拉取配置的机制）
+  Future<void> _refreshReviewConfig() async {
+    final bool show = await ReviewConfigUtils.shouldShowRejectedTab('批发销售单', force: true);
+    if (!mounted) return;
+    _applyTabCount(show ? 4 : 3);
+  }
+
+  /// 按需重建 TabController（调整 Tab 数量的唯一入口）
+  void _applyTabCount(int length) {
+    final old = _tabController;
+    if (old.length == length) return;
+    _showRejectedTab = length > 3;
+    _tabController = TabController(length: length, vsync: this);
+    if (_statusIndex >= length) _statusIndex = 0;
+    _tabController.index = _statusIndex;
+    _tabController.addListener(_onTabChanged);
+    old.dispose();
+    setState(() {});
+  }
+
+  /// 默认机构：当前登录机构（对齐 Vue paramsD 的 sids / sidsname）
+  void _loadDefaultStore() {
+    try {
+      final String storeStr = SpUtil.getString(Constant.store) ?? '';
+      if (storeStr.isEmpty) return;
+      final Map<String, dynamic> storeMap = jsonDecode(storeStr) as Map<String, dynamic>;
+      final int? sid = int.tryParse(storeMap['id']?.toString() ?? '');
+      if (sid == null || sid <= 0) return;
+      _activeStoreId = sid.toString();
+      _sids = [sid];
+      _storeName = storeMap['name']?.toString() ?? '';
+    } catch (_) {}
   }
 
   @override
@@ -113,13 +172,16 @@ class _PfSaleListPageState extends State<PfSaleListPage>
     setState(() => _loading = true);
     logQuery(_page);
 
-    final String signflag =
-        _statusIndex == 1 ? '0' : (_statusIndex == 2 ? '1' : (_statusIndex == 3 ? '2' : ''));
+    final String signflag = _statusIndex == 1
+        ? '0'
+        : (_statusIndex == 2 ? '1' : (_showRejectedTab && _statusIndex == 3 ? '2' : ''));
 
     return request(HttpApi.pfSellFindList, {
+      'is_page': 1,
       'field': 'createtime',
       'type': 'desc',
       'page': _page,
+      'pagesize': 20,
       'billno': _searchController.text.trim(),
       'datetype': '1',
       'signflag': signflag,
@@ -142,7 +204,7 @@ class _PfSaleListPageState extends State<PfSaleListPage>
         } else {
           _list.addAll(rows);
         }
-        _hasMore = rows.isNotEmpty;
+        _hasMore = rows.length >= 20;
       });
     }).catchError((_) {
       setState(() => _hasMore = false);
@@ -152,6 +214,7 @@ class _PfSaleListPageState extends State<PfSaleListPage>
   }
 
   Future<void> _onRefresh() async {
+    await _refreshReviewConfig();
     _page = 1;
     _hasMore = true;
     await _loadData();
@@ -847,11 +910,11 @@ class _PfSaleListPageState extends State<PfSaleListPage>
                   indicatorColor: const Color(0xFF006EFF),
                   labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                   unselectedLabelStyle: const TextStyle(fontSize: 14),
-                  tabs: const [
-                    Tab(text: '全部'),
-                    Tab(text: '待审核'),
-                    Tab(text: '已审核'),
-                    Tab(text: '已驳回'),
+                  tabs: [
+                    const Tab(text: '全部'),
+                    const Tab(text: '待审核'),
+                    const Tab(text: '已审核'),
+                    if (_showRejectedTab) const Tab(text: '已驳回'),
                   ],
                 ),
               ],
@@ -910,8 +973,9 @@ class _PfSaleListPageState extends State<PfSaleListPage>
                     child: _PfSaleCard(
                       item: _list[index],
                       onTap: () async {
-                        if (!PermissionUtils.checkPermission('012302', showTip: false)) {
-                          Toast.show('你无权查看单据明细，请在后台修改权限');
+                        // 对齐 Vue：卡片点击校验列表查看权限 012301（新增入口才是 012302）
+                        if (!PermissionUtils.checkPermission('012301', showTip: false)) {
+                          Toast.show('你无权查看批发销售，请在后台修改权限');
                           return;
                         }
                         logView(_list[index]['billno']?.toString());
@@ -950,137 +1014,38 @@ class _PfSaleCard extends StatelessWidget {
   final Map<String, dynamic> item;
   final VoidCallback onTap;
 
-  static Color _statusColor(String? signflag) {
-    if (signflag == '1') return const Color(0xFF00A870);
-    if (signflag == '2') return const Color(0xFFFF9900);
-    return const Color(0xFF006EFF);
-  }
-
-  static String _statusLabel(String? signflag) {
-    if (signflag == '1') return '已审核';
-    if (signflag == '2') return '已驳回';
-    return '待审核';
-  }
-
-  static String _fmtAmt(dynamic v) {
-    final num val = v is num ? v : (num.tryParse(v?.toString() ?? '0') ?? 0);
-    return val.toStringAsFixed(3);
-  }
-
   @override
   Widget build(BuildContext context) {
     final String billno = item['billno']?.toString() ?? '-';
     final String custname = item['custname']?.toString() ?? '-';
     final String storename = item['storename']?.toString() ?? '-';
-    final String billamt = _fmtAmt(item['billamt']);
+    final String billamt = billFormatAmount(item['billamt']);
     final String createtime = item['createtime']?.toString() ?? '-';
     final String createname = item['createname']?.toString() ?? '-';
-    final String signflag = item['signflag']?.toString() ?? '';
     final String countername = item['countername']?.toString() ?? '';
     final String paystatusname = item['paystatusname']?.toString() ?? '';
+    final BillStatus status = BillStatus.triple(item['signflag']);
 
-    return GestureDetector(
+    return BillListCard(
       onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFEEEEEE), width: 0.5),
+      children: [
+        BillListRow(left: BillTitle('客户：$custname'), right: BillStatusText(status: status)),
+        BillListRow(left: BillSub('单号：$billno')),
+        BillListRow(
+          left: BillSub('机构：$storename'),
+          // 仓库行无条件渲染（对齐 Vue：空值也显示“仓库：”）
+          right: BillSub('仓库：$countername', alignRight: true),
         ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Row 1: 机构 + 审核状态
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '机构：$storename',
-                      style: const TextStyle(fontSize: 13, color: Color(0xFF333333)),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  Text(
-                    _statusLabel(signflag),
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: _statusColor(signflag),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              // Row 2: 单号 + 付款状态
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '单号：$billno',
-                      style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (paystatusname.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: const Color(0xFF006EFF)),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        paystatusname,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: Color(0xFF006EFF),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              // Row 3: 客户名称
-              Text(
-                '客户名称：$custname',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 4),
-              // Row 4: 仓库
-              if (countername.isNotEmpty)
-                Text(
-                  '仓库：$countername',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              const SizedBox(height: 4),
-              // Row 5: 单据金额
-              Text(
-                '单据金额：$billamt',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-              ),
-              const SizedBox(height: 4),
-              // Row 6: 制单人
-              Text(
-                '制单人：$createname',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 4),
-              // Row 7: 制单时间
-              Text(
-                '制单时间：$createtime',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
+        BillListRow(
+          left: BillSub('单据金额：$billamt'),
+          right: BillSub('制单人：$createname', alignRight: true),
         ),
-      ),
+        const BillListDivider(),
+        BillListRow(
+          left: BillSub('制单时间：$createtime'),
+          right: paystatusname.isNotEmpty ? BillTag(label: paystatusname) : null,
+        ),
+      ],
     );
   }
 }

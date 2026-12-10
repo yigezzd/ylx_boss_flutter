@@ -58,6 +58,14 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
   bool get _isEdit => _billData != null && (_billData!['billid']?.toString().isNotEmpty ?? false);
   bool get _isSigned => _billData?['signflag']?.toString() == '1';
 
+  /// Show condition of the lock button (align zmProMax inventoryPlan/edit.vue):
+  /// existing bill, not finished (pending/in progress), not locked, manual lock mode
+  bool get _canLockStockPlan =>
+      _isEdit &&
+      (_billData?['signflag']?.toString() ?? '') != '1' &&
+      _lockflag == 0 &&
+      _lockmode == 2;
+
   @override
   void initState() {
     super.initState();
@@ -316,6 +324,53 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
     }).whenComplete(() {
       if (mounted) setState(() => _submitting = false);
     });
+  }
+
+  // ── Lock stock plan (align zmProMax inventoryPlan/edit.vue lockFn) ──
+  Future<void> _lockStockPlan() async {
+    if (_billData == null) return;
+    // Prompt text follows the real checktype (full/category/supplier/brand)
+    final String typeName = _checktypeName(_checktype);
+    final String subject = typeName.isEmpty ? '当前盘点计划' : '当前盘点计划为$typeName';
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('提示'),
+        content: Text(
+          '$subject，为了确保盘点数据准确性，请注意:\n\n'
+          '1、盘点锁定期间：盘点期间系统将自动锁定前台零售数据，盘点结束后系统将自动生成未汇总的业务数据\n\n'
+          '2、盘点锁定期间：盘点期间请勿审核和反审核非零售业务单据，包括：采购、批发、配送、调拨等',
+          style: const TextStyle(fontSize: 14, height: 1.6, color: Color(0xFF333333)),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('确定')),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    setState(() => _submitting = true);
+    // Align zmProMax: submit the whole bill data with lockflag set to 1
+    final params = Map<String, dynamic>.from(_billData!)..['lockflag'] = 1;
+    request(HttpApi.stockplanLockStockPlan, params).then((result) {
+      if (!mounted) return;
+      Toast.show(result['retmsg']?.toString() ?? '盘点锁定成功');
+      // Reload the detail after locking to refresh lock status and lock time
+      _loadDetail();
+    }).catchError((_) {
+      // Error message is already toasted by request()
+    }).whenComplete(() {
+      if (mounted) setState(() => _submitting = false);
+    });
+  }
+
+  // Lock time (align zmProMax jsTime): use locktime, fall back to createtime when empty
+  String _lockTimeText() {
+    final locktime = _billData?['locktime'];
+    if (locktime == null) {
+      return _billData?['createtime']?.toString() ?? '';
+    }
+    return locktime.toString();
   }
 
   // ── 打印 ──
@@ -662,6 +717,12 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
                           const SizedBox(height: 4),
                           Text('制单人：${_billData?['createname'] ?? ''}',
                               style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A))),
+                          // Show lock time when locked under full inventory (align zmProMax formtitle)
+                          if (_lockflag == 1 && _checktype == 1) ...[
+                            const SizedBox(height: 4),
+                            Text('锁定时间：${_lockTimeText()}',
+                                style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A))),
+                          ],
                         ],
                       ),
                     ),
@@ -993,7 +1054,26 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
               ),
             ),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 8),
+          // Lock button: shown when not locked, manual lock mode and not finished (align zmProMax)
+          if (_canLockStockPlan) ...[
+            Expanded(
+              child: GestureDetector(
+                onTap: _submitting ? null : _lockStockPlan,
+                child: Container(
+                  height: 42,
+                  decoration: BoxDecoration(
+                    border: Border.all(color: const Color(0xFF006EFF)),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Text('盘点锁定',
+                      style: TextStyle(fontSize: 15, color: Color(0xFF006EFF))),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
           Expanded(
             child: GestureDetector(
               onTap: _submitting ? null : () => _save(),

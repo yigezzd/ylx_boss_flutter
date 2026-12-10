@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -8,16 +9,15 @@ import 'package:flutter_deer/net/http_helper.dart';
 import 'package:flutter_deer/pages/business/wholesale/pf_order/edit.dart';
 import 'package:flutter_deer/pages/business/wholesale/select/select_customer.dart';
 import 'package:flutter_deer/pages/business/wholesale/select/select_salesperson.dart';
+import 'package:flutter_deer/res/constant.dart';
 import 'package:flutter_deer/util/file_log_writer.dart';
 import 'package:flutter_deer/util/permission_utils.dart';
+import 'package:flutter_deer/util/review_config_utils.dart';
 import 'package:flutter_deer/util/review_nav_state.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
+import 'package:flutter_deer/widgets/bill_list_card.dart';
 import 'package:flutter_deer/widgets/boss_svg_icon.dart';
-
-String _formatDecimal(int n, dynamic value) {
-  final v = double.tryParse(value?.toString() ?? '0') ?? 0.0;
-  return v.toStringAsFixed(n);
-}
+import 'package:sp_util/sp_util.dart';
 
 class PfOrderListPage extends StatefulWidget {
   const PfOrderListPage({super.key});
@@ -32,6 +32,9 @@ class _PfOrderListPageState extends State<PfOrderListPage>
   String get logPageName => '批发订货列表';
 
   late TabController _tabController;
+
+  /// 是否显示"已驳回" tab（按审批配置动态决定，对齐 Vue reviewBillTypeList）
+  bool _showRejectedTab = false;
 
   int _statusIndex = 0; // 0=全部 1=待审核 2=已审核 3=已驳回
   int _page = 1;
@@ -66,18 +69,13 @@ class _PfOrderListPageState extends State<PfOrderListPage>
   void initState() {
     super.initState();
     _statusIndex = ReviewNavState.consumePendingStatusIndex();
-    _tabController = TabController(length: 4, vsync: this, initialIndex: _statusIndex);
-    _tabController.addListener(() {
-      if (!_tabController.indexIsChanging) {
-        setState(() {
-          _statusIndex = _tabController.index;
-          _page = 1;
-          _hasMore = true;
-          _list = [];
-        });
-        _loadData();
-      }
-    });
+    // 先按 3 个 tab 初始化，"已驳回"由审批配置决定是否补齐
+    _tabController = TabController(
+      length: 3,
+      vsync: this,
+      initialIndex: _statusIndex > 2 ? 0 : _statusIndex,
+    );
+    _tabController.addListener(_onTabChanged);
 
     final now = DateTime.now();
     _endDate = now;
@@ -85,11 +83,67 @@ class _PfOrderListPageState extends State<PfOrderListPage>
 
     _scrollController.addListener(_onScroll);
     logEnter();
+    // 默认勾选当前登录机构（对齐 Vue paramsD: sids=[store.id]）
+    _loadDefaultStore();
     if (!PermissionUtils.checkPermission('012201', showTip: false)) {
       Toast.show('你无权查看批发订货，请在后台修改权限');
       return;
     }
+    // 先拉审批配置决定是否展示"已驳回"，再加载列表
+    _loadReviewConfig();
+  }
+
+  void _onTabChanged() {
+    if (_tabController.indexIsChanging) return;
+    setState(() {
+      _statusIndex = _tabController.index;
+      _page = 1;
+      _hasMore = true;
+      _list = [];
+    });
     _loadData();
+  }
+
+  /// 对齐 Vue reviewBillTypeList 动态判断是否显示"已驳回" tab
+  Future<void> _loadReviewConfig() async {
+    final bool show = await ReviewConfigUtils.shouldShowRejectedTab('批发订货单');
+    if (!mounted) return;
+    if (show) _applyTabCount(4);
+    _loadData();
+  }
+
+  /// 刷新时重评审批配置（对齐 Vue onShow 重新拉取配置的机制）
+  Future<void> _refreshReviewConfig() async {
+    final bool show = await ReviewConfigUtils.shouldShowRejectedTab('批发订货单', force: true);
+    if (!mounted) return;
+    _applyTabCount(show ? 4 : 3);
+  }
+
+  /// 按需重建 TabController（调整 Tab 数量的唯一入口）
+  void _applyTabCount(int length) {
+    final old = _tabController;
+    if (old.length == length) return;
+    _showRejectedTab = length > 3;
+    _tabController = TabController(length: length, vsync: this);
+    if (_statusIndex >= length) _statusIndex = 0;
+    _tabController.index = _statusIndex;
+    _tabController.addListener(_onTabChanged);
+    old.dispose();
+    setState(() {});
+  }
+
+  /// 默认机构：当前登录机构（对齐 Vue paramsD 的 sids / sidsname）
+  void _loadDefaultStore() {
+    try {
+      final String storeStr = SpUtil.getString(Constant.store) ?? '';
+      if (storeStr.isEmpty) return;
+      final Map<String, dynamic> storeMap = jsonDecode(storeStr) as Map<String, dynamic>;
+      final int? sid = int.tryParse(storeMap['id']?.toString() ?? '');
+      if (sid == null || sid <= 0) return;
+      _activeStoreId = sid.toString();
+      _sids = [sid];
+      _storeName = storeMap['name']?.toString() ?? '';
+    } catch (_) {}
   }
 
   @override
@@ -118,13 +172,16 @@ class _PfOrderListPageState extends State<PfOrderListPage>
     setState(() => _loading = true);
     logQuery(_page);
 
-    final String signflag =
-        _statusIndex == 1 ? '0' : (_statusIndex == 2 ? '1' : (_statusIndex == 3 ? '2' : ''));
+    final String signflag = _statusIndex == 1
+        ? '0'
+        : (_statusIndex == 2 ? '1' : (_showRejectedTab && _statusIndex == 3 ? '2' : ''));
 
     return request(HttpApi.pfOrderFindList, {
+      'is_page': 1,
       'field': 'createtime',
       'type': 'desc',
       'page': _page,
+      'pagesize': 20,
       'billno': _searchController.text.trim(),
       'datetype': '1',
       'signflag': signflag,
@@ -145,7 +202,7 @@ class _PfOrderListPageState extends State<PfOrderListPage>
         } else {
           _list.addAll(rows);
         }
-        _hasMore = rows.isNotEmpty;
+        _hasMore = rows.length >= 20;
       });
     }).catchError((_) {
       setState(() => _hasMore = false);
@@ -155,6 +212,7 @@ class _PfOrderListPageState extends State<PfOrderListPage>
   }
 
   Future<void> _onRefresh() async {
+    await _refreshReviewConfig();
     _page = 1;
     _hasMore = true;
     await _loadData();
@@ -853,11 +911,11 @@ class _PfOrderListPageState extends State<PfOrderListPage>
                   indicatorColor: const Color(0xFF006EFF),
                   labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                   unselectedLabelStyle: const TextStyle(fontSize: 14),
-                  tabs: const [
-                    Tab(text: '全部'),
-                    Tab(text: '待审核'),
-                    Tab(text: '已审核'),
-                    Tab(text: '已驳回'),
+                  tabs: [
+                    const Tab(text: '全部'),
+                    const Tab(text: '待审核'),
+                    const Tab(text: '已审核'),
+                    if (_showRejectedTab) const Tab(text: '已驳回'),
                   ],
                 ),
               ],
@@ -916,8 +974,9 @@ class _PfOrderListPageState extends State<PfOrderListPage>
                     child: _PfOrderCard(
                       item: _list[index],
                       onTap: () async {
-                        if (!PermissionUtils.checkPermission('012202', showTip: false)) {
-                          Toast.show('你无权查看单据明细，请在后台修改权限');
+                        // 对齐 Vue：卡片点击校验列表查看权限 012201（新增入口才是 012202）
+                        if (!PermissionUtils.checkPermission('012201', showTip: false)) {
+                          Toast.show('你无权查看批发订货，请在后台修改权限');
                           return;
                         }
                         logView(_list[index]['billno']?.toString());
@@ -956,40 +1015,15 @@ class _PfOrderCard extends StatelessWidget {
   final Map<String, dynamic> item;
   final VoidCallback onTap;
 
-  static Color _statusColor(String? signflag) {
-    if (signflag == '1') return const Color(0xFF00A870);
-    if (signflag == '2') return const Color(0xFFFF9900);
-    return const Color(0xFFD54B5A);
-  }
-
-  static String _statusLabel(String? signflag) {
-    if (signflag == '1') return '已审核';
-    if (signflag == '2') return '已驳回';
-    return '待审核';
-  }
-
-  static const Map<String, String> _dhflagLabelMap = {
-    '0': '待处理',
-    '1': '未发货',
-    '2': '部分发货',
-    '3': '已发货',
-    '4': '已终止',
-  };
-
-  static const Map<String, Color> _dhflagColorMap = {
-    '0': Color(0xFF006EFF),
-    '1': Color(0xFFD9001B),
-    '2': Color(0xFF006EFF),
-    '3': Color(0xFF2D8B0D),
-    '4': Color(0xFF9CA3AF),
-  };
-
-  static String _dhflagLabel(String? dhflag) {
-    return _dhflagLabelMap[dhflag] ?? '未发货';
-  }
-
-  static Color _dhflagColor(String? dhflag) {
-    return _dhflagColorMap[dhflag] ?? const Color(0xFFD9001B);
+  /// 标签颜色按 dhflagname 文本判定（对齐 Vue pfOrder/index.vue：未发货红 / 已发货绿 / 其他蓝）
+  static Color _tagColor(String name) {
+    if (name == '未发货') {
+      return BillCardSpec.tagRed;
+    }
+    if (name == '已发货') {
+      return BillCardSpec.tagGreen;
+    }
+    return BillCardSpec.tagBlue;
   }
 
   @override
@@ -997,110 +1031,28 @@ class _PfOrderCard extends StatelessWidget {
     final String billno = item['billno']?.toString() ?? '-';
     final String custname = item['custname']?.toString() ?? '-';
     final String storename = item['storename']?.toString() ?? '-';
-    final String billamt = _formatDecimal(3, item['billamt']);
+    final String billamt = billFormatAmount(item['billamt']);
     final String createtime = item['createtime']?.toString() ?? '-';
-    final String signflag = item['signflag']?.toString() ?? '';
-    final String dhflag = item['dhflag']?.toString() ?? '';
-    final String dhflagname = item['dhflagname']?.toString() ?? _dhflagLabel(dhflag);
+    final String dhflagname = item['dhflagname']?.toString() ?? '';
+    final BillStatus status = BillStatus.triple(item['signflag']);
 
-    return GestureDetector(
+    return BillListCard(
       onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFEEEEEE), width: 0.5),
+      children: [
+        BillListRow(left: BillTitle('客户：$custname'), right: BillStatusText(status: status)),
+        BillListRow(
+          left: BillSub('单号：$billno'),
+          right: BillSub('单据金额：$billamt', alignRight: true),
         ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Row 1: 客户名称：xxx + 发货状态标签 + 审核状态（右侧）
-              Row(
-                children: [
-                  Expanded(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            '客户名称：$custname',
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF111827),
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        // 发货状态标签 (dhflagname)
-                        if (dhflagname.isNotEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                            decoration: BoxDecoration(
-                              border: Border.all(color: _dhflagColor(dhflag)),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              dhflagname,
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w500,
-                                color: _dhflagColor(dhflag),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    _statusLabel(signflag),
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: _statusColor(signflag),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              // Row 2: 单号：xxx + 单据金额：xxx.xxx
-              Row(
-                children: [
-                  Text(
-                    '单号：$billno',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '单据金额：$billamt',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              // Row 3: 订货门店：xxx
-              Text(
-                '订货门店：$storename',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 6),
-              // Row 4: 制单时间：xxx
-              Text(
-                '制单时间：$createtime',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
+        BillListRow(left: BillSub('订货门店：$storename')),
+        const BillListDivider(),
+        BillListRow(
+          left: BillSub('制单时间：$createtime'),
+          right: dhflagname.isNotEmpty
+              ? BillTag(label: dhflagname, color: _tagColor(dhflagname))
+              : null,
         ),
-      ),
+      ],
     );
   }
 }

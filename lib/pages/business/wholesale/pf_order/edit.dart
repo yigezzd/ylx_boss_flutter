@@ -10,6 +10,7 @@ import 'package:flutter_deer/components/select/select_warehouse.dart';
 import 'package:flutter_deer/models/scan_settings.dart';
 import 'package:flutter_deer/net/http_api.dart';
 import 'package:flutter_deer/net/http_helper.dart';
+import 'package:flutter_deer/pages/business/wholesale/pf_detail_counter.dart';
 import 'package:flutter_deer/pages/business/wholesale/select/select_customer.dart';
 import 'package:flutter_deer/pages/business/wholesale/select/select_salesperson.dart';
 import 'package:flutter_deer/res/constant.dart';
@@ -178,6 +179,7 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
   String? _custid;
   int? _storeid;
   String? _counterid;
+  String? _countertype;
   String? _salesid;
   String? _salesname;
   String? _storename;
@@ -207,6 +209,15 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
   bool get _isSubmitted => _signflag == '2';
 
   final List<_PFDetailRow> _items = [];
+
+  /// Detail warehouse switcher (system parameter pfDetailCounterFlag).
+  late final PfDetailCounterController _pfCounter;
+
+  /// Whether the bill keeps warehouse per detail row instead of the header.
+  bool get _isPfDetailCounter => _pfCounter.enabled;
+
+  /// Warehouse used by a row detail sheet: row warehouse first, header otherwise.
+  String? _rowCounterId(Map<String, dynamic>? raw) => _pfCounter.detailCounterIdFor(raw);
 
   /// 未保存修改比对基线（进入页面/加载完成/保存完成后更新）
   String _formSnapshot = '';
@@ -256,6 +267,26 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
       }
     } catch (_) {}
 
+    _pfCounter = PfDetailCounterController(
+      // Order uses the default stock-out warehouse as base warehouse.
+      baseFlag: 'stockoutflag',
+      getBsid: () => _storeid,
+      getHeaderCounter: () => {
+        'counterid': _counterid,
+        'countername': _warehouseController.text,
+        'countertype': _countertype,
+      },
+      setHeaderCounter: (counter) {
+        if (!mounted) return;
+        setState(() {
+          _counterid = counter['counterid']?.toString();
+          _warehouseController.text = counter['countername']?.toString() ?? '';
+          _countertype = counter['countertype']?.toString();
+        });
+      },
+      getRows: () => _items.map((row) => row.rawData).toList(),
+    );
+
     if (_isEdit) {
       _loadDetail();
     } else {
@@ -297,6 +328,17 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
 
   void _loadDefaultWarehouse() {
     if (_storeid == null) return;
+    // Detail warehouse parameter on: the header warehouse is hidden from users and
+    // only used as an internal base, so load the store warehouses instead.
+    if (_isPfDetailCounter) {
+      _pfCounter.loadWarehouses(_storeid).then((_) {
+        if (!mounted) return;
+        setState(() {});
+        // Base warehouse async write-back is part of init: refresh the baseline.
+        _refreshSnapshot();
+      });
+      return;
+    }
     request(HttpApi.counterGetList, {
       'sids': _storeid.toString(),
       'stopflag': 0,
@@ -311,6 +353,7 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
         final first = list.first as Map<String, dynamic>;
         setState(() {
           _counterid = first['counterid']?.toString();
+          _countertype = first['countertype']?.toString();
           _warehouseController.text = first['countername']?.toString() ?? '';
         });
         // 默认仓库异步回写属于初始化动作，回写后重建基线，避免零操作返回被误判为脏数据
@@ -379,6 +422,7 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
           _storename = data['storename']?.toString();
           _storetype = _parseIntFlexible(data, ['storetype']);
           _counterid = data['counterid']?.toString();
+          _countertype = data['countertype']?.toString();
           _salesid = data['salesid']?.toString();
           _salesname = data['salesname']?.toString();
 
@@ -408,6 +452,14 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
       if (mounted) setState(() => _detailLoading = false);
       // 详情加载完成后重建基线，未改动直接离开不弹窗
       _refreshSnapshot();
+      // Detail warehouse parameter on: load warehouses then validate row warehouses.
+      if (_isPfDetailCounter) {
+        _pfCounter.loadWarehouses(_storeid).then((_) {
+          if (!mounted) return;
+          setState(() {});
+          _refreshSnapshot();
+        });
+      }
     });
   }
 
@@ -424,7 +476,7 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
       jsonEncode(_fileLists),
       _items
           .map((r) =>
-              '${r.prodid}_${r.nameController.text}_${r.qtyController.text}_${r.priceController.text}_${r.presentQtyController.text}')
+              '${r.prodid}_${r.nameController.text}_${r.qtyController.text}_${r.priceController.text}_${r.presentQtyController.text}_${r.rawData?['counterid'] ?? ''}')
           .join(','),
     ].join('|');
   }
@@ -472,7 +524,8 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
         Toast.show('请选择机构');
         return;
       }
-      if (_counterid == null || _counterid!.isEmpty) {
+      // Detail warehouse parameter on: the warehouse is kept per detail row.
+      if (!_isPfDetailCounter && (_counterid == null || _counterid!.isEmpty)) {
         Toast.show('请选择仓库');
         return;
       }
@@ -505,6 +558,17 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
           return;
         }
       }
+    }
+
+    // Detail warehouse parameter on: every row needs a warehouse, then sync the
+    // header warehouse from the first row for backend and print fallbacks.
+    if (_isPfDetailCounter) {
+      final int missingRow = _pfCounter.validateRows();
+      if (missingRow > 0) {
+        Toast.show('第$missingRow行请选择仓库！');
+        return;
+      }
+      _pfCounter.syncHeaderCounter();
     }
 
     setState(() => _submitAction = _PFAction.save);
@@ -943,7 +1007,7 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
       Toast.show('请先选择机构');
       return;
     }
-    if (_counterid == null || _counterid!.isEmpty) {
+    if (!_isPfDetailCounter && (_counterid == null || _counterid!.isEmpty)) {
       Toast.show('请先选择仓库');
       return;
     }
@@ -1005,6 +1069,8 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
           }
           row.priceController.text = row.rawData!['price']?.toString() ?? '0';
           row.amt = _fd3(row.rawData!['amt']);
+          // Keep a legal row warehouse, otherwise fall back to the base warehouse.
+          _pfCounter.applyRowDefaultCounter(row.rawData);
           // unshift 到列表首位（新增商品置顶显示）
           _items.insert(0, row);
         }
@@ -1018,7 +1084,7 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
       Toast.show('请先选择机构');
       return;
     }
-    if (_counterid == null || _counterid!.isEmpty) {
+    if (!_isPfDetailCounter && (_counterid == null || _counterid!.isEmpty)) {
       Toast.show('请先选择仓库');
       return;
     }
@@ -1061,7 +1127,7 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
       returnFocusNode?.requestFocus();
       return;
     }
-    if (_counterid == null || _counterid!.isEmpty) {
+    if (!_isPfDetailCounter && (_counterid == null || _counterid!.isEmpty)) {
       Toast.show('请先选择仓库');
       returnFocusNode?.requestFocus();
       return;
@@ -1228,6 +1294,8 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
           // 所有字段同步完成后，统一定义默认值和金额（对齐 lxAss defValSet）
           _defValSet(row.rawData!);
           row.amt = _fd3(row.rawData!['amt']);
+          // Keep a legal row warehouse, otherwise fall back to the base warehouse.
+          _pfCounter.applyRowDefaultCounter(row.rawData);
           // unshift 到列表首位（对齐 lxAss）
           _items.insert(0, row);
         });
@@ -1258,6 +1326,8 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
       // 统一定义默认值和金额（对齐 lxAss defValSet）
       _defValSet(row.rawData!);
       row.amt = _fd3(row.rawData!['amt']);
+      // Keep a legal row warehouse, otherwise fall back to the base warehouse.
+      _pfCounter.applyRowDefaultCounter(row.rawData);
       // unshift 到列表首位（对齐 lxAss）
       _items.insert(0, row);
     });
@@ -1337,7 +1407,8 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
       'is_page': 1,
     };
     if (type == 'size') {
-      params['counterid'] = _counterid ?? '';
+      // Spec price/stock is queried by the row warehouse (base warehouse as fallback).
+      params['counterid'] = _rowCounterId(raw) ?? '';
     }
 
     final result = await request(HttpApi.productGetExtendList, params);
@@ -1578,6 +1649,36 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
     }
   }
 
+  /// Switches the warehouse of a detail row (system parameter pfDetailCounterFlag).
+  Future<void> _chooseRowCounter(_PFDetailRow row) async {
+    if (_storeid == null) {
+      Toast.show('请先选择机构');
+      return;
+    }
+    final result = await SelectWarehousePage.show(
+      context,
+      bsid: _storeid,
+      initialSelectedId: row.rawData?['counterid']?.toString(),
+    );
+    if (result == null || !mounted) return;
+    // Same rule as the PC dropdown options: storage type must match.
+    if (!PfDetailCounterController.isCounterMatched(
+        row.rawData?['memorytype'], result['countertype'])) {
+      Toast.show('该商品的存储方式与所选仓库类型不匹配');
+      return;
+    }
+    setState(() {
+      final raw = row.rawData;
+      if (raw == null) return;
+      raw['counterid'] = result['counterid']?.toString() ?? '';
+      raw['countername'] = result['countername']?.toString() ?? '';
+      raw['countertype'] = result['countertype']?.toString() ?? '';
+      raw['countercode'] = result['countercode']?.toString() ?? '';
+      // Stock must be re-queried from the new warehouse after switching.
+      raw['stockqty'] = 0;
+    });
+  }
+
   void _toggleIndex(int index) {
     setState(() {
       if (_selectedIndices.contains(index)) {
@@ -1726,6 +1827,9 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
                         isSelectMode: _isSelectMode,
                         isSelected: _selectedIndices.contains(index),
                         readOnly: _readOnly,
+                        showCounter: _isPfDetailCounter,
+                        counterLabel: _pfCounter.formatRowCounter(_items[index].rawData),
+                        onCounterTap: () => _chooseRowCounter(_items[index]),
                         onTap: () => _showProDetailDrawer(_items[index], index),
                         onToggle: () => _toggleIndex(index),
                         onQtyBlur: _returnFocusToScanIfIdle,
@@ -1876,8 +1980,11 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
       children: [
         _buildReadonlyField(label: '机构', value: _storeController.text),
         const Divider(height: 1, color: Color(0xFFF3F4F6)),
-        _buildReadonlyField(label: '仓库', value: _warehouseController.text),
-        const Divider(height: 1, color: Color(0xFFF3F4F6)),
+        // Detail warehouse parameter on: the warehouse is maintained per row.
+        if (!_isPfDetailCounter) ...[
+          _buildReadonlyField(label: '仓库', value: _warehouseController.text),
+          const Divider(height: 1, color: Color(0xFFF3F4F6)),
+        ],
         _buildReadonlyField(label: '客户', value: _custController.text),
         const Divider(height: 1, color: Color(0xFFF3F4F6)),
         _buildReadonlyField(label: '业务员', value: _salesController.text),
@@ -1905,26 +2012,32 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
                 _storetype = int.tryParse(result['storetype']?.toString() ?? '');
                 _storeController.text = result['storename']?.toString() ?? '';
               });
+              // Reload warehouses of the new store for detail row switching.
+              if (_isPfDetailCounter) await _pfCounter.loadWarehouses(_storeid);
             }
           },
         ),
         const Divider(height: 1, color: Color(0xFFF3F4F6)),
-        SelectFieldItem(
-          label: '仓库',
-          required: true,
-          value: _warehouseController.text,
-          onTap: () async {
-            final result = await SelectWarehousePage.show(context,
-                bsid: _storeid, initialSelectedId: _counterid);
-            if (result != null && mounted) {
-              setState(() {
-                _counterid = result['counterid']?.toString();
-                _warehouseController.text = result['countername']?.toString() ?? '';
-              });
-            }
-          },
-        ),
-        const Divider(height: 1, color: Color(0xFFF3F4F6)),
+        // Detail warehouse parameter on: the warehouse is maintained per row.
+        if (!_isPfDetailCounter) ...[
+          SelectFieldItem(
+            label: '仓库',
+            required: true,
+            value: _warehouseController.text,
+            onTap: () async {
+              final result = await SelectWarehousePage.show(context,
+                  bsid: _storeid, initialSelectedId: _counterid);
+              if (result != null && mounted) {
+                setState(() {
+                  _counterid = result['counterid']?.toString();
+                  _countertype = result['countertype']?.toString();
+                  _warehouseController.text = result['countername']?.toString() ?? '';
+                });
+              }
+            },
+          ),
+          const Divider(height: 1, color: Color(0xFFF3F4F6)),
+        ],
         SelectFieldItem(
           label: '客户',
           required: true,
@@ -2696,6 +2809,9 @@ class _PFDetailItem extends StatefulWidget {
     this.isSelectMode = false,
     this.isSelected = false,
     this.readOnly = false,
+    this.showCounter = false,
+    this.counterLabel = '',
+    this.onCounterTap,
     required this.onToggle,
     this.onTap,
     this.onQtyBlur,
@@ -2707,6 +2823,15 @@ class _PFDetailItem extends StatefulWidget {
   final bool readOnly;
   final VoidCallback onToggle;
   final VoidCallback? onTap;
+
+  /// Detail warehouse parameter on: the row keeps its own warehouse.
+  final bool showCounter;
+
+  /// Text shown on the row warehouse line.
+  final String counterLabel;
+
+  /// Switches the row warehouse.
+  final VoidCallback? onCounterTap;
 
   /// 数量失焦回调：父页面在焦点落空时将焦点恢复到扫描框
   final VoidCallback? onQtyBlur;
@@ -2826,6 +2951,29 @@ class _PFDetailItemState extends State<_PFDetailItem> {
                       const SizedBox(height: 2),
                       Text('零售价：$retailPrice',
                           style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                      if (widget.showCounter) ...[
+                        const SizedBox(height: 2),
+                        GestureDetector(
+                          onTap: widget.readOnly ? null : widget.onCounterTap,
+                          behavior: HitTestBehavior.opaque,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '仓库：${widget.counterLabel.isNotEmpty ? widget.counterLabel : '请选择'}',
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    color: widget.counterLabel.isNotEmpty
+                                        ? const Color(0xFF6B7280)
+                                        : const Color(0xFF006EFF)),
+                              ),
+                              if (!widget.readOnly)
+                                const Icon(Icons.chevron_right,
+                                    size: 14, color: Color(0xFF9CA3AF)),
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

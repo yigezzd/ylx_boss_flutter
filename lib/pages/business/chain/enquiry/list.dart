@@ -13,6 +13,7 @@ import 'package:flutter_deer/util/permission_utils.dart';
 import 'package:flutter_deer/util/review_config_utils.dart';
 import 'package:flutter_deer/util/review_nav_state.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
+import 'package:flutter_deer/widgets/bill_list_card.dart';
 import 'package:flutter_deer/widgets/boss_svg_icon.dart';
 import 'package:flutter_deer/widgets/date_picker_sheet.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -1002,25 +1003,6 @@ class _EnquiryCard extends StatelessWidget {
   final Map<String, dynamic> item;
   final VoidCallback onTap;
 
-  static Color _statusColor(String? signflag) {
-    if (signflag == '1') return const Color(0xFF00A870);
-    if (signflag == '2') return const Color(0xFFFF9900);
-    if (signflag == '-1') return const Color(0xFFAAAAAA);
-    return const Color(0xFFD54B5A);
-  }
-
-  static String _statusLabel(String? signflag) {
-    if (signflag == '1') return '已审核';
-    if (signflag == '2') return '已驳回';
-    if (signflag == '-1') return '已作废';
-    return '待审核';
-  }
-
-  static String _fmtAmt(dynamic value) {
-    final v = double.tryParse(value?.toString() ?? '0') ?? 0.0;
-    return v.toStringAsFixed(3);
-  }
-
   static String? _phstatusLabel(dynamic phstatus) {
     switch (phstatus?.toString()) {
       case '1':
@@ -1034,16 +1016,9 @@ class _EnquiryCard extends StatelessWidget {
     }
   }
 
-  /// 已过期标识样式开关：false = 单号旁红色边框标签（对齐后台左侧样式，当前使用）；
+  /// 已过期标识样式开关：false = 尾部红色边框标签（对齐后台左侧样式，当前使用）；
   /// true = 卡片中央 yiguoqi.svg 印章（旧样式，代码保留便于恢复）
   static const bool showExpiredStamp = false;
-
-  /// 单据终止 / 过期角标：印章开关关闭时，"已过期"与"已终止"一样以单号旁标签呈现
-  static String? _djstatusLabel(String? djstatus) {
-    if (djstatus == '已终止') return djstatus;
-    if (djstatus == '已过期' && !showExpiredStamp) return djstatus;
-    return null;
-  }
 
   static bool _isExpired(String? djstatus) => djstatus == '已过期';
 
@@ -1052,152 +1027,65 @@ class _EnquiryCard extends StatelessWidget {
     final String billno = item['billno']?.toString() ?? '-';
     final String instorename = item['instorename']?.toString() ?? '';
     final String outstorename = item['outstorename']?.toString() ?? '';
-    final String billamt = _fmtAmt(item['billamt']);
+    final String billamt = billFormatAmount(item['billamt']);
     final String createname = item['createname']?.toString() ?? '-';
     final String createtime = item['createtime']?.toString() ?? '-';
-    final String signflag = item['signflag']?.toString() ?? '';
-    final Color statusColor = _statusColor(signflag);
-    final String statusLabel = _statusLabel(signflag);
+    final String djstatus = item['djstatus']?.toString() ?? '';
     final bool isUrgent = item['urgentflag']?.toString() == '1';
+    final bool isExpired = _isExpired(djstatus);
+    final bool isTerminated = djstatus == '已终止';
     final String? phstatusLabel = _phstatusLabel(item['phstatus']);
-    final String? djstatusLabel = _djstatusLabel(item['djstatus']?.toString());
-    final bool isExpired = _isExpired(item['djstatus']?.toString());
+    // 印章开启时"已过期"由印章承载，不再重复出标签（与原开关语义一致）
+    final bool showExpiredTag = isExpired && !showExpiredStamp;
+    final bool hasTags = showExpiredTag || isTerminated || isUrgent || phstatusLabel != null;
+    final BillStatus status = BillStatus.quad(item['signflag']);
 
-    return GestureDetector(
+    final Widget card = BillListCard(
       onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFEEEEEE), width: 0.5),
+      children: [
+        BillListRow(left: BillTitle(billno), right: BillStatusText(status: status)),
+        BillListRow(
+          left: BillSub('要货门店：$instorename'),
+          right: BillSub('配送中心：$outstorename', alignRight: true),
         ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 第1行：单号 + 加急标签 + 审核状态
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Flexible(
-                              child: Text(billno,
-                                  style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFF111827))),
-                            ),
-                            if (isUrgent) ...[
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFF0000),
-                                  borderRadius: BorderRadius.circular(3),
-                                ),
-                                child: const Text('加急',
-                                    style: TextStyle(fontSize: 10, color: Colors.white)),
-                              ),
-                            ],
-                            // 单据终止 / 已过期角标（仅 showExpiredStamp=false 时显示已过期标签）
-                            if (djstatusLabel != null) ...[
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                decoration: BoxDecoration(
-                                  border: Border.all(color: const Color(0xFFE02020)),
-                                  borderRadius: BorderRadius.circular(3),
-                                ),
-                                child: Text(djstatusLabel,
-                                    style: const TextStyle(fontSize: 10, color: Color(0xFFE02020))),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      Text(statusLabel,
-                          style: TextStyle(
-                              fontSize: 14, fontWeight: FontWeight.w500, color: statusColor)),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  // 第2行：要货门店 + 配送中心
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text('要货门店：$instorename',
-                            style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                            overflow: TextOverflow.ellipsis),
-                      ),
-                      Expanded(
-                        child: Text('配送中心：$outstorename',
-                            style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                            textAlign: TextAlign.right,
-                            overflow: TextOverflow.ellipsis),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  // 第3行：单据金额 + 制单人
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text('单据金额：$billamt',
-                            style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                            overflow: TextOverflow.ellipsis),
-                      ),
-                      Expanded(
-                        child: Text('制单人：$createname',
-                            style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                            textAlign: TextAlign.right,
-                            overflow: TextOverflow.ellipsis),
-                      ),
-                    ],
-                  ),
-                  Container(
-                    height: 1,
-                    color: const Color(0xFFEBEBEB),
-                    margin: const EdgeInsets.symmetric(vertical: 8),
-                  ),
-                  // 第4行：制单时间 + 配货状态标签
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text('制单时间：$createtime',
-                            style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A))),
-                      ),
-                      if (phstatusLabel != null)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            border: Border.all(color: const Color(0xFF006EFF)),
-                            borderRadius: BorderRadius.circular(3),
-                          ),
-                          child: Text(phstatusLabel,
-                              style: const TextStyle(fontSize: 10, color: Color(0xFF006EFF))),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            // 已过期印章：旧样式，由 showExpiredStamp 开关控制（当前关闭，改用单号旁标签）
-            if (isExpired && showExpiredStamp)
-              SvgPicture.asset(
-                'svg/yiguoqi.svg',
-                width: 61,
-                height: 46.3,
-                placeholderBuilder: (_) => const SizedBox.shrink(),
-              ),
-          ],
+        BillListRow(
+          left: BillSub('单据金额：$billamt'),
+          right: BillSub('制单人：$createname', alignRight: true),
         ),
-      ),
+        const BillListDivider(),
+        BillListRow(
+          left: BillSub('制单时间：$createtime'),
+          right: hasTags
+              ? Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8 * BillCardSpec.rpx(context),
+                  runSpacing: 4 * BillCardSpec.rpx(context),
+                  children: [
+                    if (showExpiredTag) const BillRemindTag('已过期'),
+                    if (isTerminated) const BillRemindTag('已终止'),
+                    if (isUrgent) const BillRemindTag('加急'),
+                    if (phstatusLabel != null)
+                      BillTag(label: phstatusLabel, color: BillCardSpec.tagBlue),
+                  ],
+                )
+              : null,
+        ),
+      ],
+    );
+
+    if (!isExpired || !showExpiredStamp) return card;
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        card,
+        SvgPicture.asset(
+          'svg/yiguoqi.svg',
+          width: 61,
+          height: 46.3,
+          placeholderBuilder: (_) => const SizedBox.shrink(),
+        ),
+      ],
     );
   }
 }

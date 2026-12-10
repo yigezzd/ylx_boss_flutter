@@ -10,6 +10,7 @@ import 'package:flutter_deer/util/permission_utils.dart';
 import 'package:flutter_deer/util/review_config_utils.dart';
 import 'package:flutter_deer/util/review_nav_state.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
+import 'package:flutter_deer/widgets/bill_list_card.dart';
 import 'package:flutter_deer/widgets/common_select_sheet.dart';
 import 'package:flutter_deer/widgets/date_picker_sheet.dart';
 
@@ -1087,102 +1088,28 @@ class _StorePayCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final signflag = int.tryParse(item['signflag']?.toString() ?? '') ?? 0;
-    String statusText;
-    Color statusColor;
-    if (signflag == 1) {
-      statusText = '已审核';
-      statusColor = const Color(0xFF00A870);
-    } else if (signflag == 2) {
-      statusText = '已驳回';
-      statusColor = const Color(0xFFFF9900);
-    } else if (signflag == -1) {
-      statusText = '已作废';
-      statusColor = const Color(0xFFAAAAAA);
-    } else {
-      statusText = '待审核';
-      statusColor = const Color(0xFFD54B5A);
-    }
+    final BillStatus status = BillStatus.quad(item['signflag']);
 
-    return GestureDetector(
+    return BillListCard(
       onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFEEEEEE), width: 0.5),
+      children: [
+        BillListRow(
+          left: BillTitle(item['billno']?.toString() ?? ''),
+          right: BillStatusText(status: status),
         ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      item['billno']?.toString() ?? '',
-                      style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF111827)),
-                    ),
-                  ),
-                  Text(statusText,
-                      style:
-                          TextStyle(fontSize: 14, color: statusColor, fontWeight: FontWeight.w500)),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '制单人：${item['createname']?.toString() ?? ''}',
-                      style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      '应收门店：${item['storename']?.toString() ?? ''}',
-                      style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '应付门店：${item['bstorename']?.toString() ?? ''}',
-                      style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      '已结金额：${item['billamt']?.toString() ?? '0.000'}',
-                      style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-              Container(
-                height: 1,
-                color: const Color(0xFFEBEBEB),
-                margin: const EdgeInsets.symmetric(vertical: 8),
-              ),
-              Text(
-                '制单时间：${item['createtime']?.toString() ?? ''}',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-              ),
-            ],
-          ),
+        BillListRow(
+          left: BillSub('应收门店：${item['storename']?.toString() ?? ''}'),
+          right: BillSub('应付门店：${item['bstorename']?.toString() ?? ''}', alignRight: true),
         ),
-      ),
+        BillListRow(
+          left: BillSub('制单人：${item['createname']?.toString() ?? ''}'),
+          right: BillSub('已结金额：${item['billamt']?.toString() ?? '0.000'}', alignRight: true),
+        ),
+        const BillListDivider(),
+        BillListRow(
+          left: BillSub('制单时间：${item['createtime']?.toString() ?? ''}'),
+        ),
+      ],
     );
   }
 }

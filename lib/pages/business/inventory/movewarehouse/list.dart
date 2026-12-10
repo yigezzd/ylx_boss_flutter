@@ -12,6 +12,7 @@ import 'package:flutter_deer/util/file_log_writer.dart';
 import 'package:flutter_deer/util/permission_utils.dart';
 import 'package:flutter_deer/util/review_nav_state.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
+import 'package:flutter_deer/widgets/bill_list_card.dart';
 import 'package:flutter_deer/widgets/boss_svg_icon.dart';
 import 'package:flutter_deer/widgets/date_picker_sheet.dart';
 import 'package:sp_util/sp_util.dart';
@@ -693,58 +694,26 @@ class _MovewarehouseCard extends StatelessWidget {
     final String createtime = item['createtime']?.toString() ?? '-';
     final String outcountername = item['outcountername']?.toString() ?? '-';
     final String incountername = item['incountername']?.toString() ?? '-';
-    final String signflag = item['signflag']?.toString() ?? '';
-    // signflag: 0/空→待审核, 1→已审核, 2→已驳回（对齐 lxAss）
-    final String statusLabel = signflag == '1' ? '已审核' : (signflag == '2' ? '已驳回' : '待审核');
-    final Color statusColor = signflag == '1'
-        ? const Color(0xFF00A870)
-        : (signflag == '2' ? const Color(0xFFE0620D) : const Color(0xFFD54B5A));
+    final BillStatus status = BillStatus.triple(item['signflag']);
 
-    return GestureDetector(
-        onTap: onTap,
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 10),
-          decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFEEEEEE), width: 0.5)),
-          child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Expanded(
-                      child: Text('移仓机构：$storename',
-                          style: const TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF111827)),
-                          overflow: TextOverflow.ellipsis)),
-                  Text(statusLabel,
-                      style:
-                          TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: statusColor)),
-                ]),
-                const SizedBox(height: 8),
-                Text('单号：$billno',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                    overflow: TextOverflow.ellipsis),
-                const SizedBox(height: 6),
-                Text('移出仓库：$outcountername',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                    overflow: TextOverflow.ellipsis),
-                const SizedBox(height: 6),
-                Text('移入仓库：$incountername',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                    overflow: TextOverflow.ellipsis),
-                const SizedBox(height: 6),
-                Text('制单人：$createname',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                    overflow: TextOverflow.ellipsis),
-                Container(
-                    height: 1,
-                    color: const Color(0xFFEBEBEB),
-                    margin: const EdgeInsets.symmetric(vertical: 8)),
-                Text('制单时间：$createtime',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                    overflow: TextOverflow.ellipsis),
-              ])),
-        ));
+    return BillListCard(
+      onTap: onTap,
+      children: [
+        BillListRow(
+          left: BillTitle('移仓机构：$storename'),
+          right: BillStatusText(status: status),
+        ),
+        BillListRow(
+          left: BillSub('单号：$billno'),
+          right: BillSub('移入仓库：$incountername', alignRight: true),
+        ),
+        BillListRow(
+          left: BillSub('移出仓库：$outcountername'),
+          right: BillSub('制单人：$createname', alignRight: true),
+        ),
+        const BillListDivider(),
+        BillListRow(left: BillSub('制单时间：$createtime')),
+      ],
+    );
   }
 }

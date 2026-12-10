@@ -12,6 +12,7 @@ import 'package:flutter_deer/util/permission_utils.dart';
 import 'package:flutter_deer/util/review_config_utils.dart';
 import 'package:flutter_deer/util/review_nav_state.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
+import 'package:flutter_deer/widgets/bill_list_card.dart';
 import 'package:flutter_deer/widgets/boss_svg_icon.dart';
 import 'package:flutter_deer/widgets/date_picker_sheet.dart';
 
@@ -908,28 +909,11 @@ class _CgzcCard extends StatelessWidget {
   final Map<String, dynamic> item;
   final VoidCallback onTap;
 
-  static Color _statusColor(String? signflag) {
-    if (signflag == '1') return const Color(0xFF00A870);
-    if (signflag == '2') return const Color(0xFFFF9900);
-    return const Color(0xFFD54B5A);
-  }
-
-  static String _statusLabel(String? signflag) {
-    if (signflag == '1') return '已审核';
-    if (signflag == '2') return '已驳回';
-    return '待审核';
-  }
-
-  static String _fmtAmt(dynamic value) {
-    final v = double.tryParse(value?.toString() ?? '0') ?? 0.0;
-    return v.toStringAsFixed(3);
-  }
-
   static Color _dhFlagColor(String? dhflagname) {
     if (dhflagname == '已收货' || dhflagname == '已终止') {
-      return const Color(0xFF4D4D4D);
+      return BillCardSpec.tagGray;
     }
-    return const Color(0xFF006EFF);
+    return BillCardSpec.tagBlue;
   }
 
   @override
@@ -938,104 +922,33 @@ class _CgzcCard extends StatelessWidget {
     final String createname = item['createname']?.toString() ?? '-';
     final String storename = item['storename']?.toString() ?? '';
     final String supname = item['supname']?.toString() ?? '';
-    final String billamt = _fmtAmt(item['billamt']);
+    final String billamt = billFormatAmount(item['billamt']);
     final String createtime = item['createtime']?.toString() ?? '-';
-    final String signflag = item['signflag']?.toString() ?? '';
     final String dhflagname = item['dhflagname']?.toString() ?? '';
-    final Color statusColor = _statusColor(signflag);
-    final String statusLabel = _statusLabel(signflag);
+    final BillStatus status = BillStatus.triple(item['signflag']);
 
-    return GestureDetector(
+    return BillListCard(
       onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFEEEEEE), width: 0.5),
+      children: [
+        BillListRow(left: BillTitle(billno), right: BillStatusText(status: status)),
+        BillListRow(
+          left: BillSub('制单人：$createname'),
+          right: BillSub('自采机构：$storename', alignRight: true),
         ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 第1行：单号 + 审核状态
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(billno,
-                        style: const TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF111827))),
-                  ),
-                  Text(statusLabel,
-                      style:
-                          TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: statusColor)),
-                ],
-              ),
-              const SizedBox(height: 8),
-              // 第2行：制单人 + 自采机构
-              Row(
-                children: [
-                  Expanded(
-                    child: Text('制单人：$createname',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                        overflow: TextOverflow.ellipsis),
-                  ),
-                  Expanded(
-                    child: Text('自采机构：$storename',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                        textAlign: TextAlign.right,
-                        overflow: TextOverflow.ellipsis),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              // 第3行：供应商 + 单据金额
-              Row(
-                children: [
-                  Expanded(
-                    child: supname.isNotEmpty
-                        ? Text('供应商：$supname',
-                            style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                            overflow: TextOverflow.ellipsis)
-                        : const SizedBox.shrink(),
-                  ),
-                  Expanded(
-                    child: Text('单据金额：$billamt',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                        textAlign: TextAlign.right,
-                        overflow: TextOverflow.ellipsis),
-                  ),
-                ],
-              ),
-              Container(
-                height: 1,
-                color: const Color(0xFFEBEBEB),
-                margin: const EdgeInsets.symmetric(vertical: 8),
-              ),
-              // 第4行：制单时间 + 收货状态标签
-              Row(
-                children: [
-                  Expanded(
-                    child: Text('制单时间：$createtime',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A))),
-                  ),
-                  if (dhflagname.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: _dhFlagColor(dhflagname), width: 0.8),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(dhflagname,
-                          style: TextStyle(fontSize: 10, color: _dhFlagColor(dhflagname))),
-                    ),
-                ],
-              ),
-            ],
-          ),
+        BillListRow(
+          left: supname.isNotEmpty
+              ? BillSub('供应商：$supname')
+              : const SizedBox.shrink(),
+          right: BillSub('单据金额：$billamt', alignRight: true),
         ),
-      ),
+        const BillListDivider(),
+        BillListRow(
+          left: BillSub('制单时间：$createtime'),
+          right: dhflagname.isNotEmpty
+              ? BillTag(label: dhflagname, color: _dhFlagColor(dhflagname))
+              : null,
+        ),
+      ],
     );
   }
 }

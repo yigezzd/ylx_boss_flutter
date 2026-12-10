@@ -13,6 +13,7 @@ import 'package:flutter_deer/util/permission_utils.dart';
 import 'package:flutter_deer/util/review_config_utils.dart';
 import 'package:flutter_deer/util/review_nav_state.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
+import 'package:flutter_deer/widgets/bill_list_card.dart';
 import 'package:flutter_deer/widgets/boss_svg_icon.dart';
 import 'package:flutter_deer/widgets/date_picker_sheet.dart';
 import 'package:sp_util/sp_util.dart';
@@ -958,142 +959,54 @@ class _ReturnDeliverCard extends StatelessWidget {
   final Map<String, dynamic> item;
   final VoidCallback onTap;
 
-  static Color _statusColor(String? signflag) {
-    if (signflag == '1') return const Color(0xFF00A870);
-    if (signflag == '2') return const Color(0xFFFF9900);
-    if (signflag == '-1') return const Color(0xFFAAAAAA);
-    return const Color(0xFFD54B5A);
-  }
-
-  static String _statusLabel(String? signflag) {
-    if (signflag == '1') return '已审核';
-    if (signflag == '2') return '已驳回';
-    if (signflag == '-1') return '已作废';
-    return '待审核';
-  }
-
-  /// 配退状态标签（对齐 Vue dhflag 标签：0待处理/1待收货/2部分收货/3全部收货/4已终止）
   static String _dhflagLabel(String? dhflag) {
-    if (dhflag == '0') return '待处理';
-    if (dhflag == '1') return '待收货';
-    if (dhflag == '2') return '部分收货';
-    if (dhflag == '3') return '全部收货';
-    if (dhflag == '4') return '已终止';
-    return '';
-  }
-
-  static String _fmtAmt(dynamic value) {
-    final v = double.tryParse(value?.toString() ?? '0') ?? 0.0;
-    return v.toStringAsFixed(3);
+    switch (dhflag) {
+      case '0':
+        return '待处理';
+      case '1':
+        return '待收货';
+      case '2':
+        return '部分收货';
+      case '3':
+        return '全部收货';
+      case '4':
+        return '已终止';
+      default:
+        return '';
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final String billno = item['billno']?.toString() ?? '-';
-    final String outstorename = item['outstorename']?.toString() ?? '';
     final String instorename = item['instorename']?.toString() ?? '';
-    final String billamt = _fmtAmt(item['billamt']);
+    final String outstorename = item['outstorename']?.toString() ?? '';
+    final String billamt = billFormatAmount(item['billamt']);
     final String createname = item['createname']?.toString() ?? '-';
     final String createtime = item['createtime']?.toString() ?? '-';
-    final String signflag = item['signflag']?.toString() ?? '';
     final String dhflagLabel = _dhflagLabel(item['dhflag']?.toString());
-    final Color statusColor = _statusColor(signflag);
-    final String statusLabel = _statusLabel(signflag);
+    final BillStatus status = BillStatus.quad(item['signflag']);
 
-    return GestureDetector(
+    return BillListCard(
       onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFEEEEEE), width: 0.5),
+      children: [
+        BillListRow(left: BillTitle(billno), right: BillStatusText(status: status)),
+        BillListRow(
+          left: BillSub('退货门店：$outstorename'),
+          right: BillSub('配送中心：$instorename', alignRight: true),
         ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 第1行：单号 + 配退状态标签 + 审核状态
-              Row(
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Flexible(
-                          child: Text(billno,
-                              style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFF111827)),
-                              overflow: TextOverflow.ellipsis),
-                        ),
-                        if (dhflagLabel.isNotEmpty) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFEAF3FF),
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                            child: Text(dhflagLabel,
-                                style: const TextStyle(fontSize: 10, color: Color(0xFF006EFF))),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  Text(statusLabel,
-                      style:
-                          TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: statusColor)),
-                ],
-              ),
-              const SizedBox(height: 8),
-              // 第2行：退货门店 + 配送中心
-              Row(
-                children: [
-                  Expanded(
-                    child: Text('退货门店：$outstorename',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                        overflow: TextOverflow.ellipsis),
-                  ),
-                  Expanded(
-                    child: Text('配送中心：$instorename',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                        textAlign: TextAlign.right,
-                        overflow: TextOverflow.ellipsis),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              // 第3行：单据金额 + 制单人
-              Row(
-                children: [
-                  Expanded(
-                    child: Text('单据金额：$billamt',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                        overflow: TextOverflow.ellipsis),
-                  ),
-                  Expanded(
-                    child: Text('制单人：$createname',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
-                        textAlign: TextAlign.right,
-                        overflow: TextOverflow.ellipsis),
-                  ),
-                ],
-              ),
-              Container(
-                height: 1,
-                color: const Color(0xFFEBEBEB),
-                margin: const EdgeInsets.symmetric(vertical: 8),
-              ),
-              // 第4行：制单时间
-              Text('制单时间：$createtime',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A))),
-            ],
-          ),
+        BillListRow(
+          left: BillSub('单据金额：$billamt'),
+          right: BillSub('制单人：$createname', alignRight: true),
         ),
-      ),
+        const BillListDivider(),
+        BillListRow(
+          left: BillSub('制单时间：$createtime'),
+          right: dhflagLabel.isNotEmpty
+              ? BillTag(label: dhflagLabel, color: BillCardSpec.tagBlue)
+              : null,
+        ),
+      ],
     );
   }
 }
