@@ -29,6 +29,43 @@ if (flutterVersionName == null) {
 // 不再重复追加 buildNumber（否则会变成五段）
 def flutterVersionNameFull = "${flutterVersionName}.${flutterVersionCode}"
 
+// versionCode 由四段版本名编码，保证「版本名变大 → versionCode 必然变大」，
+// 避免 1.0.2.119 → 1.0.3.100 这类第四段回退导致的 INSTALL_FAILED_VERSION_DOWNGRADE(-25)：
+//   major×10^7 + minor×10^6 + patch×10^4 + build（build 最多 4 位）
+// 例：1.0.2.119 → 10020119；1.0.3.100 → 10030100；1.0.4.100 → 10040100
+// 约束：
+//   1) versionCode 上限 2100000000，故 major 必须 ≤ 210；
+//   2) build number 必须 ≤ 9999（否则会串到 patch 位）；
+//   3) 禁止再使用 --split-per-abi：Flutter 会给 versionCode 叠加 +1000/+2000 的 ABI 偏移，
+//      破坏该编码（跨架构升级也会因此必然判降级）。
+def versionNameParts = flutterVersionName.split('\\.')
+def vMajor = versionNameParts.size() > 0 ? versionNameParts[0].toInteger() : 0
+def vMinor = versionNameParts.size() > 1 ? versionNameParts[1].toInteger() : 0
+def vPatch = versionNameParts.size() > 2 ? versionNameParts[2].toInteger() : 0
+def vBuild = flutterVersionCode.toInteger()
+if (vMajor > 210) {
+    throw new GradleException("版本号主版本号过大（${vMajor}），编码后的 versionCode 会超过 Android 上限 2100000000")
+}
+if (vBuild > 9999) {
+    throw new GradleException("build number 不能超过 9999（当前 ${vBuild}），否则编码后会把 patch 段挤乱")
+}
+def computedVersionCode = vMajor * 10000000 + vMinor * 1000000 + vPatch * 10000 + vBuild
+println ">>> Android 版本信息：versionName=${flutterVersionNameFull} versionCode=${computedVersionCode}"
+
+// 依据 Flutter 传入的 target-platform 属性推导本次构建的单一 ABI：
+//   只含 android-arm   → armeabi-v7a
+//   只含 android-arm64 → arm64-v8a
+//   两者都含 / 都未传   → 不过滤
+// 作用：32/64 位分包构建时剔除插件 AAR 里其他架构的 .so，避免互相混入导致包体虚增。
+def targetPlatforms = (project.findProperty('target-platform') ?: '')
+        .toString().split(',').collect { it.trim() }
+def hasArm32 = targetPlatforms.contains('android-arm')
+def hasArm64 = targetPlatforms.contains('android-arm64')
+def targetAbi = hasArm32 && !hasArm64
+        ? 'armeabi-v7a'
+        : (hasArm64 && !hasArm32 ? 'arm64-v8a' : '')
+println ">>> target-platform=${targetPlatforms} → abiFilter=${targetAbi ?: '(none)'}"
+
 def keystorePropertiesFile = rootProject.file("app/key.properties")
 def keystoreProperties = new Properties()
 keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
@@ -40,8 +77,15 @@ android {
         applicationId "com.boyou.lxboss"
         minSdkVersion flutter.minSdkVersion
         targetSdkVersion 35
-        versionCode flutterVersionCode.toInteger()
+        versionCode computedVersionCode
         versionName flutterVersionNameFull
+
+        // 按目标 ABI 过滤 native 库（见上方 targetAbi 说明），保证 32/64 位包互不混入
+        ndk {
+            if (targetAbi != '') {
+                abiFilters.add(targetAbi)
+            }
+        }
 
         // 极光推送：AppKey 需与 lib/push/push_config.dart 中的 appKey 保持一致
         manifestPlaceholders = [
@@ -56,6 +100,21 @@ android {
             OPPO_APPID    : "OP-37744354",
             OPPO_APPSECRET: "OP-09b71178fc304bc2b680617ce5d9696f",
         ]
+    }
+
+    // 按目标 ABI 排除其他架构的 native 库。
+    // 说明：Flutter 的 Gradle 插件会向 ndk.abiFilters 追加自身的架构列表，
+    // 导致 abiFilters 无法收敛为单一 ABI；这里用打包层的 jniLibs 排除实现强制过滤。
+    packagingOptions {
+        jniLibs {
+            if (targetAbi == 'armeabi-v7a') {
+                excludes.add('lib/arm64-v8a/**')
+                excludes.add('lib/x86_64/**')
+            } else if (targetAbi == 'arm64-v8a') {
+                excludes.add('lib/armeabi-v7a/**')
+                excludes.add('lib/x86_64/**')
+            }
+        }
     }
 
     signingConfigs {

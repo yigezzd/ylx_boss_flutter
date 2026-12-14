@@ -306,7 +306,7 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
     {'label': '自动拆分', 'value': 4},
     {'label': '自动组装', 'value': 5},
     {'label': '特价打包', 'value': 8},
-    // {'label': '兑奖换购', 'value': 10},
+    {'label': '兑奖换购', 'value': 10},
   ];
 
   /// 商品类型选项（包装配置模式下动态追加「包装单位」，对齐小程序 itemypeList）

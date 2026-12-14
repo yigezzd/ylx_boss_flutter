@@ -59,15 +59,16 @@ class VersionCheckUtils {
 
   /// 获取当前应用版本号（四段，如 1.0.2.100）
   ///
-  /// Android 的 versionName 在 build.gradle 里已拼上 buildNumber，
-  /// PackageInfo.version 本身已是四段，不能再追加，否则会变成五段。
+  /// Android 的 versionName 在 build.gradle 里已拼成四段；且 versionCode 现在是由版本名
+  /// 编码后的整数（如 1.0.3.100 → 10030100），不能再按「version 是否以 versionCode 结尾」
+  /// 判断，否则会拼出五段（1.0.3.100.10030100）导致更新比较失效。
   static Future<String> _getAppVersion() async {
     if (_kFullVersion.isNotEmpty) {
       return _kFullVersion;
     }
     final info = await PackageInfo.fromPlatform();
     final build = info.buildNumber;
-    if (build.isEmpty || info.version.endsWith('.$build')) {
+    if (build.isEmpty || info.version.split('.').length >= 4) {
       return info.version;
     }
     return '${info.version}.$build';

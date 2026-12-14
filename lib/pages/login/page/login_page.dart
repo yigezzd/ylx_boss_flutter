@@ -920,8 +920,9 @@ class _LoginPageState extends State<LoginPage> {
       } else {
         final info = await PackageInfo.fromPlatform();
         final build = info.buildNumber;
-        // Android 的 versionName 已含 build 段（见 build.gradle），避免拼成五段
-        _appVersion = build.isEmpty || info.version.endsWith('.$build')
+        // Android 的 versionName 已是四段，且 versionCode 为编码整数（如 10030100），
+        // 不能按"以 versionCode 结尾"判断，否则会拼成五段
+        _appVersion = build.isEmpty || info.version.split('.').length >= 4
             ? info.version
             : '${info.version}.$build';
       }

@@ -1,4 +1,4 @@
-# Flutter APK 构建脚本 - 自动重命名输出文件
+﻿# Flutter APK 构建脚本 - 自动重命名输出文件
 # 用法: .\build_apk.ps1
 
 Write-Host ">>> 开始构建 APK..." -ForegroundColor Cyan
@@ -27,37 +27,34 @@ if (Test-Path $apkDir) {
     Get-ChildItem $apkDir -Filter "*.sha1" | Remove-Item
 }
 
-# 执行 Flutter 构建：拆分架构打包，只生成 32 位（armeabi-v7a）与 64 位（arm64-v8a）两个 APK，
-# 不打包 x86_64（模拟器架构）以控制包体，通过 dart-define 注入完整版本号
-flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm --dart-define=FULL_VERSION=$fullVersion
-if ($LASTEXITCODE -ne 0) {
-    Write-Host ">>> 构建失败!" -ForegroundColor Red
-    exit 1
-}
-
-# 分别重命名 32 位 / 64 位 APK
+# 分别构建 32 位（armeabi-v7a，约 38MB）与 64 位（arm64-v8a，约 42MB）单架构包。
+# 关键：不能用 --split-per-abi —— 它会按 ABI 给 versionCode 叠加 +1000/+2000 偏移，
+# 破坏 build.gradle 里「版本名编码 versionCode」的规则，导致降级误判；
+# 分开构建两次时，两个包的 versionCode 都是编码值（如 1.0.3.100 → 10030100），完全一致。
 $apkDir = "build\app\outputs\flutter-apk"
-$newName64 = "ylx_boss_flutter_${fullVersion}_64.apk"
-$newName32 = "ylx_boss_flutter_${fullVersion}_32.apk"
+$apk = Join-Path $apkDir "app-release.apk"
 
-$arm64Apk = Join-Path $apkDir "app-arm64-v8a-release.apk"
-$arm32Apk = Join-Path $apkDir "app-armeabi-v7a-release.apk"
+function Build-Apk([string]$targetPlatform, [string]$targetAbi, [string]$newName) {
+    Write-Host ">>> 正在构建 $targetPlatform（仅 $targetAbi）..." -ForegroundColor Cyan
+    # ABI 过滤由 android/app/build.gradle 依据 Flutter 传入的 target-platform 自动完成
+    flutter build apk --release --target-platform $targetPlatform --dart-define=FULL_VERSION=$fullVersion
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host ">>> $targetPlatform 构建失败!" -ForegroundColor Red
+        exit 1
+    }
+    if (-not (Test-Path $apk)) {
+        Write-Host ">>> 未找到 app-release.apk（$targetPlatform）" -ForegroundColor Red
+        exit 1
+    }
+    Rename-Item -Path $apk -NewName $newName -Force
+    $sizeMB = [math]::Round((Get-Item (Join-Path $apkDir $newName)).Length / 1MB, 2)
+    Write-Host ">>> $newName ($sizeMB MB)" -ForegroundColor Green
+}
 
 # 清理旧版校验文件
 Get-ChildItem $apkDir -Filter "*.sha1" -ErrorAction SilentlyContinue | Remove-Item
 
-if (Test-Path $arm64Apk) {
-    Rename-Item -Path $arm64Apk -NewName $newName64
-    $sizeMB = [math]::Round((Get-Item (Join-Path $apkDir $newName64)).Length / 1MB, 2)
-    Write-Host ">>> 64 位 APK: $newName64 ($sizeMB MB)" -ForegroundColor Green
-} else {
-    Write-Host ">>> 未找到 app-arm64-v8a-release.apk" -ForegroundColor Red
-}
+Build-Apk "android-arm" "armeabi-v7a" "ylx_boss_flutter_${fullVersion}_32.apk"
+Build-Apk "android-arm64" "arm64-v8a" "ylx_boss_flutter_${fullVersion}_64.apk"
 
-if (Test-Path $arm32Apk) {
-    Rename-Item -Path $arm32Apk -NewName $newName32
-    $sizeMB = [math]::Round((Get-Item (Join-Path $apkDir $newName32)).Length / 1MB, 2)
-    Write-Host ">>> 32 位 APK: $newName32 ($sizeMB MB)" -ForegroundColor Green
-} else {
-    Write-Host ">>> 未找到 app-armeabi-v7a-release.apk" -ForegroundColor Red
-}
+Write-Host ">>> 构建完成：ylx_boss_flutter_${fullVersion}_32.apk / ylx_boss_flutter_${fullVersion}_64.apk" -ForegroundColor Cyan
