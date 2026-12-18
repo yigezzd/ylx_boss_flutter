@@ -653,7 +653,7 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
                       0,
                 );
                 row.batchno = c['batchno']?.toString() ?? '';
-                row.batchController.text = row.batchno;
+                row.batchController.text = row.batchno ?? '';
                 row.barcodeController.text =
                     c['barcode']?.toString() ?? c['selfbarcode']?.toString() ?? '';
                 row.amt = MathUtils.formatDecimalNum(3, MathUtils.mul(qtyLoad, price));
