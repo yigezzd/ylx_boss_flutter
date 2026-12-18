@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_deer/util/math_utils.dart';
+import 'package:flutter_deer/widgets/row_index_badge.dart';
 
 /// billflag → 单据类型名称（对齐 Vue wms/launch 映射）
 String launchBillTypeLabel(dynamic billflag) {
@@ -115,10 +116,13 @@ class LaunchBillCard extends StatelessWidget {
 
 /// 按商品列表卡片（对齐 Vue launch/index.vue 按商品卡片）
 class LaunchProCard extends StatelessWidget {
-  const LaunchProCard({super.key, required this.item, required this.onTap});
+  const LaunchProCard({super.key, required this.item, required this.onTap, this.index});
 
   final Map<String, dynamic> item;
   final VoidCallback onTap;
+
+  /// 行序号（从 0 开始），传入后在商品名称左侧展示序号徽标
+  final int? index;
 
   @override
   Widget build(BuildContext context) {
@@ -143,6 +147,8 @@ class LaunchProCard extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // 明细序号：圆形数字徽标
+                if (index != null) RowIndexBadge(index: index! + 1),
                 Expanded(
                   child: Text(
                     size.isEmpty ? name : '$name（$size）',

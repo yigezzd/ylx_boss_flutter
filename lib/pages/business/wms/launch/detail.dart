@@ -268,10 +268,11 @@ class _WmsLaunchDetailPageState extends State<WmsLaunchDetailPage> {
               ),
             )
           else
-            ..._mergeDetails.map((item) => RepaintBoundary(
+            ..._mergeDetails.asMap().entries.map((entry) => RepaintBoundary(
                   child: LaunchProCard(
-                    item: item,
-                    onTap: () => _goEdit(item),
+                    item: entry.value,
+                    index: entry.key,
+                    onTap: () => _goEdit(entry.value),
                   ),
                 )),
         ],

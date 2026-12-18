@@ -449,7 +449,8 @@ class _WmsLaunchListPageState extends State<WmsLaunchListPage> with SingleTicker
                       return RepaintBoundary(
                         child: _activeTab == 0
                             ? LaunchBillCard(item: item, onTap: () => _selectBillItem(item))
-                            : LaunchProCard(item: item, onTap: () => _selectProItem(item)),
+                            : LaunchProCard(
+                                item: item, index: index, onTap: () => _selectProItem(item)),
                       );
                     },
                   ),

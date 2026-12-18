@@ -26,6 +26,7 @@ import 'package:flutter_deer/util/toast_utils.dart';
 import 'package:flutter_deer/widgets/boss_svg_icon.dart';
 import 'package:flutter_deer/widgets/load_image.dart';
 import 'package:flutter_deer/widgets/qr_code_scanner_page.dart';
+import 'package:flutter_deer/widgets/row_index_badge.dart';
 import 'package:flutter_deer/widgets/unsaved_changes_dialog.dart';
 import 'package:sp_util/sp_util.dart';
 
@@ -2662,12 +2663,19 @@ class _InventoryOtherinAddPageState extends State<InventoryOtherinAddPage>
               ],
               Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(
-                    unit.isNotEmpty || size.isNotEmpty
-                        ? '$name${size.isNotEmpty ? '/$size' : ''}${unit.isNotEmpty ? '（$unit）' : ''}'
-                        : name,
-                    style: const TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF111827))),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  // 明细序号：蓝色圆形数字徽标（对齐 lxAss .row-index，删除模式不显示）
+                  if (!_isSelectMode) RowIndexBadge(index: idx),
+                  Expanded(
+                      child: Text(
+                          unit.isNotEmpty || size.isNotEmpty
+                              ? '$name${size.isNotEmpty ? '/$size' : ''}${unit.isNotEmpty ? '（$unit）' : ''}'
+                              : name,
+                          style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF111827)))),
+                ]),
                 const SizedBox(height: 4),
                 Row(children: [
                   Expanded(

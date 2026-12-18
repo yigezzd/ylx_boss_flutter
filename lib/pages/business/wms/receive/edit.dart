@@ -11,6 +11,7 @@ import 'package:flutter_deer/util/math_utils.dart';
 import 'package:flutter_deer/util/permission_utils.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
 import 'package:flutter_deer/widgets/qr_code_scanner_page.dart';
+import 'package:flutter_deer/widgets/row_index_badge.dart';
 import 'package:sp_util/sp_util.dart';
 
 /// WMS 收货主页面（对齐 Vue wms/receiveTakList/edit.vue）
@@ -1070,6 +1071,7 @@ class _WmsReceiveEditPageState extends State<WmsReceiveEditPage>
         RepaintBoundary(
           child: _ProsumItemCard(
             item: list[i],
+            index: i,
             showTopDivider: i > 0,
             onTap: () => _goProDetail(list[i]),
           ),
@@ -1128,10 +1130,12 @@ class _StatusLabel extends StatelessWidget {
 class _ProsumItemCard extends StatelessWidget {
   const _ProsumItemCard({
     required this.item,
+    required this.index,
     required this.onTap,
     this.showTopDivider = false,
   });
   final Map<String, dynamic> item;
+  final int index;
   final VoidCallback onTap;
   final bool showTopDivider;
 
@@ -1171,6 +1175,8 @@ class _ProsumItemCard extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // 明细序号：圆形数字徽标
+                RowIndexBadge(index: index + 1),
                 Expanded(
                   child: Text(
                     '$productname${size.isNotEmpty ? '（$size）' : ''}',

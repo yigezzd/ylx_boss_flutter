@@ -36,6 +36,7 @@ class _CgplanListPageState extends State<CgplanListPage>
   int _statusIndex = 0; // 0=全部 1=待审核 2=已审核 3=已驳回
   int _page = 1;
   bool _loading = false;
+  int _reqSeq = 0; // 请求序号：切页签/搜索触发新请求时递增，旧响应据此丢弃，避免回填到当前页签
   bool _hasMore = true;
 
   List<Map<String, dynamic>> _list = [];
@@ -159,7 +160,7 @@ class _CgplanListPageState extends State<CgplanListPage>
   }
 
   Future<void> _loadData() {
-    if (_loading) return Future.value();
+    final seq = ++_reqSeq;
     setState(() => _loading = true);
     logQuery(_page);
     // 审核状态：0=待审核 1=已审核 2=已驳回，空=全部
@@ -188,7 +189,8 @@ class _CgplanListPageState extends State<CgplanListPage>
       'sids': _sids,
       if (_filterCreateid.isNotEmpty) 'createid': _filterCreateid,
     }).then((result) {
-      if (!mounted) return;
+      // 过期响应丢弃：请求在途时用户已切页签/改搜索条件，不能再把旧结果写进当前列表
+      if (!mounted || seq != _reqSeq) return;
       final data = result['data'];
       final list = (data is Map<String, dynamic> ? data['list'] : null) as List? ?? [];
       final rows = list.cast<Map<String, dynamic>>();
@@ -201,9 +203,9 @@ class _CgplanListPageState extends State<CgplanListPage>
         _hasMore = rows.isNotEmpty;
       });
     }).catchError((_) {
-      if (mounted) setState(() => _hasMore = false);
+      if (mounted && seq == _reqSeq) setState(() => _hasMore = false);
     }).whenComplete(() {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _reqSeq) setState(() => _loading = false);
     });
   }
 
@@ -827,7 +829,8 @@ class _CgplanListPageState extends State<CgplanListPage>
                     child: _CgplanCard(
                       item: _list[index],
                       onTap: () {
-                        if (!PermissionUtils.checkPermission('011202', showTip: false)) {
+                        // 查看明细用列表查看权限 011201（011202 仅用于新增入口）
+                        if (!PermissionUtils.checkPermission('011201', showTip: false)) {
                           Toast.show('你无权查看单据明细，请在后台修改权限');
                           return;
                         }

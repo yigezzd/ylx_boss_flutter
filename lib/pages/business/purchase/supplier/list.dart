@@ -23,6 +23,7 @@ class _SupplierListPageState extends State<SupplierListPage> with LogPageMixin<S
 
   int _page = 1;
   bool _loading = false;
+  int _reqSeq = 0; // 请求序号：切页签/搜索触发新请求时递增，旧响应据此丢弃，避免回填到当前页签
   bool _hasMore = true;
   final int _pageSize = 20;
 
@@ -69,7 +70,7 @@ class _SupplierListPageState extends State<SupplierListPage> with LogPageMixin<S
   }
 
   Future<void> _loadData() {
-    if (_loading) return Future.value();
+    final seq = ++_reqSeq;
     setState(() => _loading = true);
     logQuery(_page);
 
@@ -86,6 +87,8 @@ class _SupplierListPageState extends State<SupplierListPage> with LogPageMixin<S
       'supselltype': _filterSupselltype,
       'notwx': 1,
     }).then((result) {
+      // 过期响应丢弃：请求在途时用户已改搜索/筛选条件，不能再把旧结果写进当前列表
+      if (!mounted || seq != _reqSeq) return;
       final data = result['data'];
       final list = (data is Map<String, dynamic> ? data['list'] : null) as List? ?? [];
       final rows = list.cast<Map<String, dynamic>>();
@@ -98,9 +101,9 @@ class _SupplierListPageState extends State<SupplierListPage> with LogPageMixin<S
         _hasMore = rows.isNotEmpty && rows.length >= _pageSize;
       });
     }).catchError((_) {
-      setState(() => _hasMore = false);
+      if (mounted && seq == _reqSeq) setState(() => _hasMore = false);
     }).whenComplete(() {
-      setState(() => _loading = false);
+      if (mounted && seq == _reqSeq) setState(() => _loading = false);
     });
   }
 

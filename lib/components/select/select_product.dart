@@ -51,7 +51,7 @@ class SelectProductPage extends StatefulWidget {
   /// 盘点计划ID（预盘单按盘点计划过滤商品）
   final String? planid;
 
-  /// 盘点范围类型（1=全场 2=分类 3=供应商 4=品牌）
+  /// 盘点范围类型（1=全场 2=分类 3=供应商 4=品牌 5=货位号）
   final int? checktype;
 
   /// 单据类型标识（ypd=预盘单, kspd=快速盘点）
@@ -222,9 +222,21 @@ class _SelectProductPageState extends State<SelectProductPage> {
 
   // ─── 分类加载（对齐 boss 项目 treeArr 逻辑：有盘点计划分类时仅展示计划内分类，保留完整父子树）────
   void _loadCategories() {
+    // 货位号盘点（checktype==5）：计划无分类明细，对齐 zmProMax 后台/lxAss 小程序选品页——
+    // 左侧回退展示完整商品分类树，按货位号前缀过滤商品由列表请求参数 checktype/planid 完成。
+    // 原占位「全部货位」节点会覆盖分类树导致左侧只剩「全部」、商品分类不显示，故注释保留不再拦截
+    // if (widget.checktype == 5) {
+    //   setState(() {
+    //     _categories = [
+    //       {'typeid': '', 'name': '全部货位', 'children': <Map<String, dynamic>>[]},
+    //     ];
+    //     _loadingCategories = false;
+    //   });
+    //   return;
+    // }
     // 如果外部传入了盘点计划关联的分类（stockPlanItemtypeResp），
     // 直接使用，不再请求全部分类接口（对齐 boss 项目 selectProduct 中 treeArr 覆盖逻辑）
-    if (widget.planCategories != null && widget.planCategories!.isNotEmpty) {
+    if (widget.checktype != 5 && widget.planCategories != null && widget.planCategories!.isNotEmpty) {
       final planList = widget.planCategories!;
       // 构建完整父子关系树，保留 children（对齐 boss 项目 buildTree + treeHandle）
       final Map<String, Map<String, dynamic>> nodeMap = {};

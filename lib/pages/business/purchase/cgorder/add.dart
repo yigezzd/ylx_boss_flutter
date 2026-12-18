@@ -26,6 +26,7 @@ import 'package:flutter_deer/util/toast_utils.dart';
 import 'package:flutter_deer/widgets/boss_svg_icon.dart';
 import 'package:flutter_deer/widgets/load_image.dart';
 import 'package:flutter_deer/widgets/qr_code_scanner_page.dart';
+import 'package:flutter_deer/widgets/row_index_badge.dart';
 import 'package:flutter_deer/widgets/select_field_item.dart';
 import 'package:flutter_deer/widgets/unsaved_changes_dialog.dart';
 import 'package:flutter_deer/widgets/voice_recognition_dialog.dart';
@@ -1105,6 +1106,11 @@ class _PurchaseCgorderAddPageState extends State<PurchaseCgorderAddPage>
             unmatched.add('$name（规格商品不支持录入）');
             continue;
           }
+          // 非供货资格商品（cgNotMasterProductFlag=3）不允许录入：与当前供应商不匹配的商品不进入明细
+          if (isNotMasterProductBlocked(prod, _supid)) {
+            unmatched.add('$name（无法录入非供货资格的商品）');
+            continue;
+          }
           setState(() {
             final qtyVal = double.tryParse((item['quantity'] ?? 1).toString()) ?? 1;
             final pn = double.tryParse(prod['packagenum']?.toString() ?? '') ?? 1;
@@ -1228,6 +1234,8 @@ class _PurchaseCgorderAddPageState extends State<PurchaseCgorderAddPage>
           Toast.show('规格商品不支持扫描录入');
           return;
         }
+        // 非供货资格商品前置拦截：与当前供应商不匹配的扫码商品不允许录入（对齐 PC/小程序）
+        if (blockNotMasterProduct(prod, _supid)) return;
         final String prodid = prod['prodid']?.toString() ?? prod['productid']?.toString() ?? '';
         // 复合去重键对齐后台 ROW_KEYS：productid + unitonlyid + sizeonlyid
         final String unitonlyid = prod['unitonlyid']?.toString() ?? '';
@@ -1700,9 +1708,13 @@ class _PurchaseCgorderAddPageState extends State<PurchaseCgorderAddPage>
       ),
     );
     if (result != null && result.isNotEmpty) {
+      // 采购单据限制录入可选规格商品（对齐 PC 端）：选品页带回的可选规格商品过滤，主规格与普通商品放行
+      // 非供货资格商品前置拦截：仅 flag=3 直接过滤不进入明细；flag=2 及其他模式正常入表，由保存期 showNotMasterProductDialog 校验
+      final addList =
+          await filterNotMasterProducts(context, filterOptionalSpecProducts(result), _supid);
+      if (addList == null || addList.isEmpty || !mounted) return;
       setState(() {
-        // 采购单据限制录入可选规格商品（对齐 PC 端）：选品页带回的可选规格商品过滤，主规格与普通商品放行
-        for (final prod in filterOptionalSpecProducts(result)) {
+        for (final prod in addList) {
           final prodId = prod['prodid']?.toString() ?? prod['productid']?.toString() ?? '';
           // 对齐采购入库：使用选择页面返回的 qty（用户通过 +/- 或详情抽屉修改后的数量）
           final selectedQty = double.tryParse(prod['qty']?.toString() ?? '') ?? 1;
@@ -3097,11 +3109,22 @@ class _DetailItemState extends State<_DetailItem> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(displayName,
-                          style: const TextStyle(
-                              fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF111827)),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // 明细序号：圆形数字徽标
+                          RowIndexBadge(index: widget.index + 1),
+                          Expanded(
+                            child: Text(displayName,
+                                style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF111827)),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis),
+                          ),
+                        ],
+                      ),
                       if (code.isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Text(code, style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),

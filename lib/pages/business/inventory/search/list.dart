@@ -2,15 +2,18 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_deer/components/select/select_brand.dart';
 import 'package:flutter_deer/components/select/select_store.dart';
 import 'package:flutter_deer/components/select/select_supplier.dart';
 import 'package:flutter_deer/components/select/select_warehouse.dart';
+import 'package:flutter_deer/models/scan_settings.dart';
 import 'package:flutter_deer/net/http_api.dart';
 import 'package:flutter_deer/net/http_helper.dart';
 import 'package:flutter_deer/pages/business/basis/classify/list.dart';
 import 'package:flutter_deer/pages/business/inventory/search/detail.dart';
 import 'package:flutter_deer/res/constant.dart';
+import 'package:flutter_deer/util/pda_scanner_util.dart';
 import 'package:flutter_deer/widgets/boss_svg_icon.dart';
 import 'package:sp_util/sp_util.dart';
 
@@ -32,6 +35,12 @@ class _InventorySearchListPageState extends State<InventorySearchListPage> {
   final TextEditingController _searchController = TextEditingController();
   Timer? _debounce;
 
+  // ── 激光扫码（PDA 扫码枪）──
+  // 走原生广播（PdaScannerPlugin），无需输入框焦点、不拉起软键盘
+  final PdaScannerUtil _pdaScanner = PdaScannerUtil();
+  late final FocusNode _searchFocusNode;
+  late ScanSettings _scanSettings;
+
   // ── 机构 ──
   String _storeName = '';
   List<int> _sids = [];
@@ -50,6 +59,25 @@ class _InventorySearchListPageState extends State<InventorySearchListPage> {
   @override
   void initState() {
     super.initState();
+    // 读取扫码设置（判断是否启用了 iScan 激光扫码）
+    _scanSettings = ScanSettings.fromSp();
+    // 搜索框 Enter 监听：手动输入后回车立即搜索（不依赖扫码）
+    _searchFocusNode = FocusNode(
+      onKeyEvent: (FocusNode node, KeyEvent event) {
+        if (event is KeyDownEvent &&
+            (event.logicalKey == LogicalKeyboardKey.enter ||
+                event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+          _debounce?.cancel();
+          _onSearch(keepFocus: true);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+    );
+    // 激光扫码：订阅原生扫描广播，按下扫描键即回传条码，无需输入框焦点、不拉起键盘
+    if (PdaScannerUtil.isSupported && _scanSettings.scanDevice != 0) {
+      _pdaScanner.startListening(_onPdaBarcode);
+    }
     _loadDefaultStore();
     _loadUserFlags();
     _scrollController.addListener(_onScroll);
@@ -60,8 +88,23 @@ class _InventorySearchListPageState extends State<InventorySearchListPage> {
   void dispose() {
     _scrollController.dispose();
     _searchController.dispose();
+    _searchFocusNode.dispose();
+    _pdaScanner.dispose();
     _debounce?.cancel();
     super.dispose();
+  }
+
+  /// 激光扫码枪广播回调：条码直接写入搜索框并立即搜索。
+  /// 广播由原生 PdaScannerPlugin 注册（商米/新大陆/优博讯等），与焦点、软键盘无关。
+  void _onPdaBarcode(String barcode) {
+    if (!mounted) {
+      return;
+    }
+    _debounce?.cancel();
+    _searchController.text = barcode;
+    _searchController.selection = TextSelection.collapsed(offset: barcode.length);
+    setState(() {});
+    _onSearch();
   }
 
   void _loadDefaultStore() {
@@ -167,12 +210,29 @@ class _InventorySearchListPageState extends State<InventorySearchListPage> {
   }
 
   // ── 搜索 ──
-  void _onSearch() {
-    FocusScope.of(context).unfocus();
+  /// [keepFocus] 为 true 时保留搜索框焦点（激光扫码场景）：
+  /// 搜索后重新聚焦并全选文本，下一次扫码直接覆盖旧条码，避免新旧内容拼接。
+  void _onSearch({bool keepFocus = false}) {
+    if (!keepFocus) {
+      FocusScope.of(context).unfocus();
+    }
     _page = 1;
     _list = [];
     _hasMore = true;
     _loadData();
+    if (keepFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) {
+          return;
+        }
+        _searchFocusNode.requestFocus();
+        final text = _searchController.text;
+        if (text.isNotEmpty) {
+          _searchController.selection = TextSelection(baseOffset: 0, extentOffset: text.length);
+        }
+        SystemChannels.textInput.invokeMethod('TextInput.hide');
+      });
+    }
   }
 
   void _onSearchChanged() {
@@ -575,6 +635,8 @@ class _InventorySearchListPageState extends State<InventorySearchListPage> {
                       height: 36,
                       child: TextField(
                         controller: _searchController,
+                        focusNode: _searchFocusNode,
+                        textInputAction: TextInputAction.search,
                         onSubmitted: (_) => _onSearch(),
                         onChanged: (_) {
                           setState(() {}); // 刷新以显示/隐藏清除按钮

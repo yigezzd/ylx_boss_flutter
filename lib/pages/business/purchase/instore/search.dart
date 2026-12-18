@@ -23,6 +23,7 @@ class PurchaseInstoreSearchPage extends StatefulWidget {
 class _PurchaseInstoreSearchPageState extends State<PurchaseInstoreSearchPage> {
   int _page = 1;
   bool _loading = false;
+  int _reqSeq = 0; // 请求序号：改搜索条件触发新请求时递增，旧响应据此丢弃，避免回填到当前结果集
   bool _hasMore = true;
 
   final List<Map<String, dynamic>> _list = [];
@@ -91,7 +92,7 @@ class _PurchaseInstoreSearchPageState extends State<PurchaseInstoreSearchPage> {
   }
 
   Future<void> _loadData() {
-    if (_loading) return Future.value();
+    final seq = ++_reqSeq;
     setState(() => _loading = true);
 
     return request(HttpApi.purchaseInstoreList, {
@@ -106,6 +107,8 @@ class _PurchaseInstoreSearchPageState extends State<PurchaseInstoreSearchPage> {
       if (_filterSupid.isNotEmpty) 'supid': _filterSupid,
       if (_mergData.isNotEmpty) ..._mergData,
     }).then((result) {
+      // 过期响应丢弃：请求在途时用户已改搜索条件，不能再把旧结果写进当前结果集
+      if (!mounted || seq != _reqSeq) return;
       final data = result['data'];
       final list = (data is Map<String, dynamic> ? data['list'] : null) as List? ?? [];
       final rows = list.cast<Map<String, dynamic>>();
@@ -119,9 +122,9 @@ class _PurchaseInstoreSearchPageState extends State<PurchaseInstoreSearchPage> {
         _hasMore = rows.length >= 20;
       });
     }).catchError((_) {
-      setState(() => _hasMore = false);
+      if (mounted && seq == _reqSeq) setState(() => _hasMore = false);
     }).whenComplete(() {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _reqSeq) setState(() => _loading = false);
     });
   }
 

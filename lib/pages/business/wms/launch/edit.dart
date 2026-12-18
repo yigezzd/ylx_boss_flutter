@@ -10,6 +10,7 @@ import 'package:flutter_deer/util/math_utils.dart';
 import 'package:flutter_deer/util/permission_utils.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
 import 'package:flutter_deer/widgets/qr_code_scanner_page.dart';
+import 'package:flutter_deer/widgets/row_index_badge.dart';
 import 'package:sp_util/sp_util.dart';
 
 /// WMS 上架执行页（对齐 Vue wms/launch/edit.vue）
@@ -468,7 +469,8 @@ class _WmsLaunchEditPageState extends State<WmsLaunchEditPage> {
                     ),
                   )
                 else
-                  ..._mergeDetails.map((item) => RepaintBoundary(child: _buildProItem(item))),
+                  ..._mergeDetails.asMap().entries.map(
+                      (entry) => RepaintBoundary(child: _buildProItem(entry.value, entry.key))),
               ],
             ),
           ),
@@ -628,7 +630,7 @@ class _WmsLaunchEditPageState extends State<WmsLaunchEditPage> {
   }
 
   /// 商品明细项（对齐 Vue edit 商品明细卡片）
-  Widget _buildProItem(Map<String, dynamic> item) {
+  Widget _buildProItem(Map<String, dynamic> item, int index) {
     final String name = item['productname']?.toString() ?? '-';
     final String size = item['size']?.toString() ?? '';
     final String barcode = item['barcode']?.toString() ?? '';
@@ -650,6 +652,8 @@ class _WmsLaunchEditPageState extends State<WmsLaunchEditPage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // 明细序号：圆形数字徽标
+              RowIndexBadge(index: index + 1),
               Expanded(
                 child: Text(
                   size.isEmpty ? name : '$name（$size）',

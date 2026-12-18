@@ -25,6 +25,7 @@ import 'package:flutter_deer/util/toast_utils.dart';
 import 'package:flutter_deer/widgets/boss_svg_icon.dart';
 import 'package:flutter_deer/widgets/load_image.dart';
 import 'package:flutter_deer/widgets/qr_code_scanner_page.dart';
+import 'package:flutter_deer/widgets/row_index_badge.dart';
 import 'package:flutter_deer/widgets/unsaved_changes_dialog.dart';
 import 'package:sp_util/sp_util.dart';
 
@@ -58,6 +59,7 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
   String? _counterid;
   String? _countername;
   int _checktype = 2;
+  String _stypename = ''; // Type display value: location prefix for checktype=5
   List<Map<String, dynamic>> _typeList = [];
   List<Map<String, dynamic>> _detailList = [];
 
@@ -205,6 +207,7 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
           _counterid = data['counterid']?.toString();
           _countername = data['countername']?.toString();
           _checktype = int.tryParse(data['checktype']?.toString() ?? '') ?? 2;
+          _stypename = data['stypename']?.toString() ?? '';
           final typeArr = data['stockPlanItemtypeResp'] as List? ?? [];
           _typeList = typeArr.cast<Map<String, dynamic>>();
           final detailArr = data['detaillist'] as List? ?? [];
@@ -241,6 +244,8 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
         return '盘点供应商';
       case 4:
         return '盘点品牌';
+      case 5:
+        return '货位号前缀';
       default:
         return '';
     }
@@ -248,6 +253,8 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
 
   String _filterTypeNames() {
     if (_checktype == 1) return '全场盘点';
+    // Location inventory: show the plan location prefix (align lxAss/zmProMax)
+    if (_checktype == 5) return _stypename;
     if (_typeList.isEmpty) return '全部分类';
     return _typeList.map((e) => e['stypename']?.toString() ?? '').join('|');
   }
@@ -295,6 +302,7 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
       _bsid,
       _counterid,
       _checktype,
+      _stypename,
       _remarkCtrl.text,
       jsonEncode(_fileLists),
       _typeList.map((e) => e['stypename']?.toString() ?? '').join(','),
@@ -394,7 +402,10 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
       'signflag': 0,
       'remark': _remarkCtrl.text.trim(),
       'fileLists': _fileLists,
-      'stypename': _typeList.map((e) => e['stypename']?.toString() ?? '').join(','),
+      // Location inventory keeps the plan prefix instead of joining type details
+      'stypename': _checktype == 5
+          ? _stypename
+          : _typeList.map((e) => e['stypename']?.toString() ?? '').join(','),
       'billallqty': MathUtils.formatDecimal(1, billallqty),
       'billallamt': MathUtils.formatDecimal(3, billallamt),
       'detaillist': _detailList,
@@ -501,7 +512,10 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
       'reviewremark': _billData?['reviewremark']?.toString() ?? '',
       'remark': _remarkCtrl.text.trim(),
       'fileLists': _fileLists,
-      'stypename': _typeList.map((e) => e['stypename']?.toString() ?? '').join(','),
+      // Location inventory keeps the plan prefix instead of joining type details
+      'stypename': _checktype == 5
+          ? _stypename
+          : _typeList.map((e) => e['stypename']?.toString() ?? '').join(','),
       'detaillist': _detailList,
     };
     // reviewsignflag: 2=撤回保持不变，0=驳回保持不变，其余设为1（通过）
@@ -626,7 +640,10 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
         'signflag': _billData?['signflag'] ?? 0,
         'remark': _remarkCtrl.text.trim(),
         'fileLists': _fileLists,
-        'stypename': _typeList.map((e) => e['stypename']?.toString() ?? '').join(','),
+        // Location inventory keeps the plan prefix instead of joining type details
+        'stypename': _checktype == 5
+            ? _stypename
+            : _typeList.map((e) => e['stypename']?.toString() ?? '').join(','),
         'detaillist': _detailList,
       };
       request(HttpApi.stockprecheckResign, resignParams).then((result) {
@@ -796,7 +813,10 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
       'signflag': 1,
       'remark': _remarkCtrl.text.trim(),
       'fileLists': _fileLists,
-      'stypename': _typeList.map((e) => e['stypename']?.toString() ?? '').join(','),
+      // Location inventory keeps the plan prefix instead of joining type details
+      'stypename': _checktype == 5
+          ? _stypename
+          : _typeList.map((e) => e['stypename']?.toString() ?? '').join(','),
       'detaillist': _detailList,
     };
     request(HttpApi.stockprecheckSign, params).then((result) {
@@ -823,7 +843,8 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
           planid: _planid,
           checktype: _checktype,
           billtypeflag: 'ypd',
-          planCategories: _typeList.isNotEmpty ? _typeList : null,
+          // 货位号盘点（checktype==5）计划无分类明细，对齐 lxAss treeArr 置空：选品页左侧回退展示完整商品分类树
+          planCategories: _checktype != 5 && _typeList.isNotEmpty ? _typeList : null,
           initialKeyword: keyword,
         ),
       ),
@@ -2493,6 +2514,7 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
         _counterid = result['counterid']?.toString();
         _countername = result['countername']?.toString();
         _checktype = int.tryParse(result['checktype']?.toString() ?? '') ?? 2;
+        _stypename = result['stypename']?.toString() ?? '';
         final typeArr = result['stockPlanItemtypeResp'] as List? ?? [];
         _typeList = typeArr.cast<Map<String, dynamic>>();
       });
@@ -2921,11 +2943,18 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
                     children: [
                       Row(children: [
                         Expanded(
-                            child: Text(unit.isNotEmpty ? '$name（$unit）' : name,
-                                style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF111827)))),
+                            child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                              // 明细序号：蓝色圆形数字徽标（对齐 lxAss .row-index，删除模式不显示）
+                              if (!_isSelectMode) RowIndexBadge(index: idx + 1),
+                              Expanded(
+                                  child: Text(unit.isNotEmpty ? '$name（$unit）' : name,
+                                      style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF111827)))),
+                            ])),
                         if (!disabled && showMultBatchLink)
                           GestureDetector(
                               onTap: () => _selectMultBatch(item),

@@ -13,6 +13,7 @@ import 'package:flutter_deer/util/toast_utils.dart';
 import 'package:flutter_deer/widgets/common_select_sheet.dart';
 import 'package:flutter_deer/widgets/date_picker_sheet.dart';
 import 'package:flutter_deer/widgets/date_range_picker.dart';
+import 'package:flutter_deer/widgets/row_index_badge.dart';
 import 'package:flutter_deer/widgets/unsaved_changes_dialog.dart';
 import 'package:sp_util/sp_util.dart';
 
@@ -1725,6 +1726,8 @@ class _CustomerPayEditPageState extends State<CustomerPayEditPage> {
                   border: Border.all(color: const Color(0xFFEEEEEE))),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
+                  // 单据序号：对齐 Web 端 .row-index
+                  RowIndexBadge(index: i + 1),
                   Flexible(
                       child: Text(bill['custbillno']?.toString() ?? '',
                           maxLines: 1,
@@ -2551,7 +2554,7 @@ class _CustomerSelectBillSheetState extends State<_CustomerSelectBillSheet> {
                       cacheExtent: 800,
                       padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
                       itemCount: _filtered.length,
-                      itemBuilder: (_, i) => _buildBillCard(_filtered[i]),
+                      itemBuilder: (_, i) => _buildBillCard(_filtered[i], i),
                     )),
       // ── 底部栏：全选 + 返回 + 确认 ──
       Container(
@@ -2609,7 +2612,7 @@ class _CustomerSelectBillSheetState extends State<_CustomerSelectBillSheet> {
   }
 
   /// 单据卡片（对齐 Vue 列表卡片：单号+类型 / 金额两行）
-  Widget _buildBillCard(Map<String, dynamic> bill) {
+  Widget _buildBillCard(Map<String, dynamic> bill, int index) {
     final selected = bill['_selected'] == true;
     final typeName = _billTypeName(bill['billtype']);
     final createtime = bill['createtime']?.toString() ?? bill['custbilldate']?.toString() ?? '';
@@ -2628,6 +2631,8 @@ class _CustomerSelectBillSheetState extends State<_CustomerSelectBillSheet> {
             padding: const EdgeInsets.only(right: 34),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
+                // 单据序号：对齐 Web 端 .row-index（始终显示，含只读查看态）
+                RowIndexBadge(index: index + 1),
                 Flexible(
                     child: Text(bill['custbillno']?.toString() ?? '',
                         maxLines: 1,

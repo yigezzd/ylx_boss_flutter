@@ -13,6 +13,7 @@ import 'package:flutter_deer/util/gprinter.dart';
 import 'package:flutter_deer/util/math_utils.dart';
 import 'package:flutter_deer/util/permission_utils.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
+import 'package:flutter_deer/widgets/detail_index_badge.dart';
 import 'package:flutter_deer/widgets/my_app_bar.dart';
 import 'package:flutter_deer/widgets/qr_code_scanner_page.dart';
 import 'package:sp_util/sp_util.dart';
@@ -840,6 +841,7 @@ class _PrepackPriceHomePageState extends State<PrepackPriceHomePage> {
                       itemCount: _dataList.length,
                       itemBuilder: (ctx, i) => _PrepackCard(
                         item: _dataList[i],
+                        index: i + 1,
                         onTap: () => _openDetail(i),
                         onDelete: () => _deleteItem(i),
                         onQtyChanged: (val) {
@@ -1022,12 +1024,14 @@ class _PrepackPriceHomePageState extends State<PrepackPriceHomePage> {
 class _PrepackCard extends StatelessWidget {
   const _PrepackCard({
     required this.item,
+    required this.index,
     required this.onTap,
     required this.onDelete,
     required this.onQtyChanged,
   });
 
   final Map<String, dynamic> item;
+  final int index;
   final VoidCallback onTap;
   final VoidCallback onDelete;
   final ValueChanged<int> onQtyChanged;
@@ -1062,10 +1066,12 @@ class _PrepackCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 商品名称 + 零售价 + 删除
+              // 商品序号 + 名称 + 零售价 + 删除
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  DetailIndexBadge(
+                      index: index, margin: const EdgeInsets.only(right: 6, top: 2)),
                   Expanded(
                     flex: 7,
                     child: Text(

@@ -15,6 +15,7 @@ import 'package:flutter_deer/util/math_utils.dart';
 import 'package:flutter_deer/util/permission_utils.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
 import 'package:flutter_deer/widgets/date_picker_sheet.dart';
+import 'package:flutter_deer/widgets/detail_index_badge.dart';
 import 'package:flutter_deer/widgets/qr_code_scanner_page.dart';
 import 'package:sp_util/sp_util.dart';
 
@@ -1732,6 +1733,9 @@ class _PromotionPlanEditPageState extends State<PromotionPlanEditPage> {
                       visualDensity: VisualDensity.compact,
                     ),
                   ],
+                  // 明细序号徽章（对齐小程序 detail-index-badge）
+                  DetailIndexBadge(
+                      index: index + 1, margin: const EdgeInsets.only(right: 6, top: 2)),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1831,7 +1835,8 @@ class _PromotionPlanEditPageState extends State<PromotionPlanEditPage> {
                 focusNode: focusNode,
                 enabled: !_disabled,
                 // 有下一项时回车键显示「下一项」，否则显示「完成」
-                textInputAction: nextFocusNode != null ? TextInputAction.next : TextInputAction.done,
+                textInputAction:
+                    nextFocusNode != null ? TextInputAction.next : TextInputAction.done,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 textAlign: TextAlign.right,
                 // 键盘弹出时预留滚动余量，确保输入框完整露出不被遮挡

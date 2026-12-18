@@ -24,6 +24,9 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
   bool _loading = false;
   bool _hasMore = true;
 
+  /// 分页大小（请求参数与 _hasMore 判定必须同源）
+  static const int _pageSize = 20;
+
   final List<Map<String, dynamic>> _list = [];
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
@@ -54,8 +57,7 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
     super.didChangeDependencies();
     if (!_initialized) {
       _initialized = true;
-      final args =
-          ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
+      final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
       if (args != null) {
         _isSelect = args['isSelect'] == true;
         _emitFnName = args['emitFnName']?.toString() ?? '';
@@ -83,8 +85,7 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
   }
 
   void _onScroll() {
-    if (_scrollController.position.pixels >=
-            _scrollController.position.maxScrollExtent - 60 &&
+    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 60 &&
         !_loading &&
         _hasMore) {
       _page++;
@@ -104,7 +105,7 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
       'type': 'desc',
       'page': _page,
       'is_page': 1,
-      'pagesize': 20,
+      'pagesize': _pageSize,
       'billno': _searchController.text.trim(),
       if (_startDate != null) 'starttime': '${_fmtDate(_startDate!)} 00:00:00',
       if (_endDate != null) 'endtime': '${_fmtDate(_endDate!)} 23:59:59',
@@ -112,8 +113,7 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
       if (_mergData.isNotEmpty) ..._mergData,
     }).then((result) {
       final data = result['data'];
-      final list =
-          (data is Map<String, dynamic> ? data['list'] : null) as List? ?? [];
+      final list = (data is Map<String, dynamic> ? data['list'] : null) as List? ?? [];
       final rows = list.cast<Map<String, dynamic>>();
       setState(() {
         if (_page == 1) {
@@ -122,7 +122,7 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
         } else {
           _list.addAll(rows);
         }
-        _hasMore = rows.length >= 20;
+        _hasMore = rows.length >= _pageSize;
       });
     }).catchError((_) {
       setState(() => _hasMore = false);
@@ -170,8 +170,7 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
               height: MediaQuery.of(context).size.height * 0.65,
               decoration: const BoxDecoration(
                 color: Colors.white,
-                borderRadius:
-                    BorderRadius.vertical(top: Radius.circular(16)),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
               ),
               child: Column(
                 children: [
@@ -193,8 +192,7 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
                           child: Center(
                             child: GestureDetector(
                               onTap: () => Navigator.pop(ctx),
-                              child: const Icon(Icons.close,
-                                  size: 22, color: Color(0xFF6B7280)),
+                              child: const Icon(Icons.close, size: 22, color: Color(0xFF6B7280)),
                             ),
                           ),
                         ),
@@ -220,8 +218,7 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
                                 child: _buildDateBtn(
                                   label: '开始：${_fmtDate(tmpStart)}',
                                   onTap: () async {
-                                    final picked =
-                                        await _pickDate(ctx, initial: tmpStart);
+                                    final picked = await _pickDate(ctx, initial: tmpStart);
                                     if (picked != null) {
                                       setSheetState(() => tmpStart = picked);
                                     }
@@ -229,18 +226,14 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
                                 ),
                               ),
                               const Padding(
-                                padding:
-                                    EdgeInsets.symmetric(horizontal: 8),
-                                child: Text('—',
-                                    style: TextStyle(
-                                        color: Color(0xFF9CA3AF))),
+                                padding: EdgeInsets.symmetric(horizontal: 8),
+                                child: Text('—', style: TextStyle(color: Color(0xFF9CA3AF))),
                               ),
                               Expanded(
                                 child: _buildDateBtn(
                                   label: '结束：${_fmtDate(tmpEnd)}',
                                   onTap: () async {
-                                    final picked =
-                                        await _pickDate(ctx, initial: tmpEnd);
+                                    final picked = await _pickDate(ctx, initial: tmpEnd);
                                     if (picked != null) {
                                       setSheetState(() => tmpEnd = picked);
                                     }
@@ -259,22 +252,15 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
                           Wrap(
                             spacing: 10,
                             runSpacing: 8,
-                            children: ['全部', '未完成', '部分完成']
-                                .asMap()
-                                .entries
-                                .map((e) {
+                            children: ['全部', '未完成', '部分完成'].asMap().entries.map((e) {
                               final values = ['', '1', '2'];
                               final active = tmpDhflag == values[e.key];
                               return GestureDetector(
-                                onTap: () => setSheetState(
-                                    () => tmpDhflag = values[e.key]),
+                                onTap: () => setSheetState(() => tmpDhflag = values[e.key]),
                                 child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 16, vertical: 8),
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                                   decoration: BoxDecoration(
-                                    color: active
-                                        ? const Color(0xFF006EFF)
-                                        : Colors.white,
+                                    color: active ? const Color(0xFF006EFF) : Colors.white,
                                     border: Border.all(
                                       color: active
                                           ? const Color(0xFF006EFF)
@@ -286,9 +272,7 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
                                     e.value,
                                     style: TextStyle(
                                       fontSize: 13,
-                                      color: active
-                                          ? Colors.white
-                                          : const Color(0xFF333333),
+                                      color: active ? Colors.white : const Color(0xFF333333),
                                     ),
                                   ),
                                 ),
@@ -309,8 +293,7 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
                     ),
                     decoration: const BoxDecoration(
                       color: Colors.white,
-                      border: Border(
-                          top: BorderSide(color: Color(0xFFE5E7EB))),
+                      border: Border(top: BorderSide(color: Color(0xFFE5E7EB))),
                     ),
                     child: Row(
                       children: [
@@ -327,15 +310,12 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
                             child: Container(
                               height: 42,
                               decoration: BoxDecoration(
-                                border: Border.all(
-                                    color: const Color(0xFFCCCCCC)),
+                                border: Border.all(color: const Color(0xFFCCCCCC)),
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               alignment: Alignment.center,
                               child: const Text('重置',
-                                  style: TextStyle(
-                                      fontSize: 15,
-                                      color: Color(0xFF333333))),
+                                  style: TextStyle(fontSize: 15, color: Color(0xFF333333))),
                             ),
                           ),
                         ),
@@ -361,9 +341,7 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
                               ),
                               alignment: Alignment.center,
                               child: const Text('确定',
-                                  style: TextStyle(
-                                      fontSize: 15,
-                                      color: Colors.white)),
+                                  style: TextStyle(fontSize: 15, color: Colors.white)),
                             ),
                           ),
                         ),
@@ -400,8 +378,7 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
     );
   }
 
-  Future<DateTime?> _pickDate(BuildContext ctx,
-      {required DateTime initial}) async {
+  Future<DateTime?> _pickDate(BuildContext ctx, {required DateTime initial}) async {
     DateTime tempDate = initial;
     return showModalBottomSheet<DateTime>(
       context: ctx,
@@ -416,14 +393,12 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
                   children: [
                     TextButton(
                       onPressed: () => Navigator.pop(c),
-                      child: const Text('取消',
-                          style: TextStyle(color: Color(0xFF6B7280))),
+                      child: const Text('取消', style: TextStyle(color: Color(0xFF6B7280))),
                     ),
                     const Spacer(),
                     TextButton(
                       onPressed: () => Navigator.pop(c, tempDate),
-                      child: const Text('确定',
-                          style: TextStyle(color: Color(0xFF006EFF))),
+                      child: const Text('确定', style: TextStyle(color: Color(0xFF006EFF))),
                     ),
                   ],
                 ),
@@ -434,52 +409,40 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
                   children: [
                     Expanded(
                       child: CupertinoPicker(
-                        scrollController:
-                            FixedExtentScrollController(
+                        scrollController: FixedExtentScrollController(
                           initialItem: tempDate.year - 2020,
                         ),
                         itemExtent: 36,
                         onSelectedItemChanged: (i) {
-                          tempDate = DateTime(2020 + i,
-                              tempDate.month, tempDate.day);
+                          tempDate = DateTime(2020 + i, tempDate.month, tempDate.day);
                         },
-                        children: List.generate(20,
-                            (i) => Center(child: Text('${2020 + i}年'))),
+                        children: List.generate(20, (i) => Center(child: Text('${2020 + i}年'))),
                       ),
                     ),
                     Expanded(
                       child: CupertinoPicker(
-                        scrollController:
-                            FixedExtentScrollController(
+                        scrollController: FixedExtentScrollController(
                           initialItem: tempDate.month - 1,
                         ),
                         itemExtent: 36,
                         onSelectedItemChanged: (i) {
-                          tempDate = DateTime(tempDate.year, i + 1,
-                              tempDate.day);
+                          tempDate = DateTime(tempDate.year, i + 1, tempDate.day);
                         },
-                        children: List.generate(12,
-                            (i) => Center(child: Text('${i + 1}月'))),
+                        children: List.generate(12, (i) => Center(child: Text('${i + 1}月'))),
                       ),
                     ),
                     Expanded(
                       child: CupertinoPicker(
-                        scrollController:
-                            FixedExtentScrollController(
+                        scrollController: FixedExtentScrollController(
                           initialItem: tempDate.day - 1,
                         ),
                         itemExtent: 36,
                         onSelectedItemChanged: (i) {
-                          final maxDay = DateTime(tempDate.year,
-                                  tempDate.month + 1, 0)
-                              .day;
-                          tempDate = DateTime(
-                              tempDate.year,
-                              tempDate.month,
-                              (i + 1).clamp(1, maxDay));
+                          final maxDay = DateTime(tempDate.year, tempDate.month + 1, 0).day;
+                          tempDate =
+                              DateTime(tempDate.year, tempDate.month, (i + 1).clamp(1, maxDay));
                         },
-                        children: List.generate(31,
-                            (i) => Center(child: Text('${i + 1}日'))),
+                        children: List.generate(31, (i) => Center(child: Text('${i + 1}日'))),
                       ),
                     ),
                   ],
@@ -535,8 +498,7 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
         titleSpacing: 0,
         leadingWidth: 40,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new,
-              size: 18, color: Color(0xFF374151)),
+          icon: const Icon(Icons.arrow_back_ios_new, size: 18, color: Color(0xFF374151)),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -565,28 +527,21 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
                       onChanged: (_) => _onSearchChanged(),
                       decoration: InputDecoration(
                         hintText: '请输入单号',
-                        hintStyle: const TextStyle(
-                            fontSize: 13, color: Color(0xFF8B8B8B)),
-                        prefixIcon: const Icon(Icons.search,
-                            size: 18, color: Color(0xFF8B8B8B)),
-                        prefixIconConstraints: const BoxConstraints(
-                            minWidth: 32, minHeight: 0),
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 0),
+                        hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF8B8B8B)),
+                        prefixIcon: const Icon(Icons.search, size: 18, color: Color(0xFF8B8B8B)),
+                        prefixIconConstraints: const BoxConstraints(minWidth: 32),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 6),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(5),
-                          borderSide: const BorderSide(
-                              color: Color(0xFFDEDEDE)),
+                          borderSide: const BorderSide(color: Color(0xFFDEDEDE)),
                         ),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(5),
-                          borderSide: const BorderSide(
-                              color: Color(0xFFDEDEDE)),
+                          borderSide: const BorderSide(color: Color(0xFFDEDEDE)),
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(5),
-                          borderSide: const BorderSide(
-                              color: Color(0xFF006EFF)),
+                          borderSide: const BorderSide(color: Color(0xFF006EFF)),
                         ),
                       ),
                     ),
@@ -601,14 +556,11 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
                       height: 36,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        border: Border.all(
-                            color: const Color(0xFFDEDEDE)),
+                        border: Border.all(color: const Color(0xFFDEDEDE)),
                         borderRadius: BorderRadius.circular(5),
                       ),
                       child: const BossSvgIcon(
-                          svgFile: 'fliter.svg',
-                          size: 22,
-                          color: Color(0xFF666666)),
+                          svgFile: 'fliter.svg', size: 22, color: Color(0xFF666666)),
                     ),
                   ),
                 ],
@@ -627,13 +579,10 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
                         Center(
                           child: Column(
                             children: [
-                              Icon(Icons.inbox_outlined,
-                                  size: 56, color: Color(0xFFD1D5DB)),
+                              Icon(Icons.inbox_outlined, size: 56, color: Color(0xFFD1D5DB)),
                               SizedBox(height: 12),
                               Text('暂无数据',
-                                  style: TextStyle(
-                                      fontSize: 14,
-                                      color: Color(0xFF9CA3AF))),
+                                  style: TextStyle(fontSize: 14, color: Color(0xFF9CA3AF))),
                             ],
                           ),
                         ),
@@ -643,14 +592,12 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
                       controller: _scrollController,
                       padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
                       cacheExtent: 800,
-                      itemCount: _list.length +
-                          (_loading ? 1 : (_hasMore ? 0 : 1)),
+                      itemCount: _list.length + (_loading ? 1 : (_hasMore ? 0 : 1)),
                       itemBuilder: (context, index) {
                         if (index == _list.length) {
                           return _loading
                               ? const Padding(
-                                  padding: EdgeInsets.symmetric(
-                                      vertical: 16),
+                                  padding: EdgeInsets.symmetric(vertical: 16),
                                   child: Center(
                                     child: SizedBox(
                                       width: 24,
@@ -663,13 +610,10 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
                                   ),
                                 )
                               : const Padding(
-                                  padding: EdgeInsets.symmetric(
-                                      vertical: 16),
+                                  padding: EdgeInsets.symmetric(vertical: 16),
                                   child: Center(
                                     child: Text('没有更多数据',
-                                        style: TextStyle(
-                                            fontSize: 12,
-                                            color: Color(0xFF9CA3AF))),
+                                        style: TextStyle(fontSize: 12, color: Color(0xFF9CA3AF))),
                                   ),
                                 );
                         }
@@ -690,10 +634,9 @@ class _PfOrderSearchPageState extends State<PfOrderSearchPage> {
 }
 
 class _PfOrderSearchCard extends StatelessWidget {
+  const _PfOrderSearchCard({required this.item, required this.onTap});
   final Map<String, dynamic> item;
   final VoidCallback onTap;
-
-  const _PfOrderSearchCard({required this.item, required this.onTap});
 
   static Color _dhflagBorderColor(String? dhflagname) {
     if (dhflagname == '未发货') return const Color(0xFFD9001B);
@@ -723,12 +666,10 @@ class _PfOrderSearchCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-              color: const Color(0xFFEEEEEE), width: 0.5),
+          border: Border.all(color: const Color(0xFFEEEEEE), width: 0.5),
         ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(
-              horizontal: 12, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -748,14 +689,10 @@ class _PfOrderSearchCard extends StatelessWidget {
                         if (dhflagname.isNotEmpty)
                           Container(
                             margin: const EdgeInsets.only(left: 6),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 1),
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                             decoration: BoxDecoration(
-                              border: Border.all(
-                                  color:
-                                      _dhflagBorderColor(dhflagname)),
-                              borderRadius:
-                                  BorderRadius.circular(20),
+                              border: Border.all(color: _dhflagBorderColor(dhflagname)),
+                              borderRadius: BorderRadius.circular(20),
                             ),
                             child: Text(
                               dhflagname,
@@ -773,9 +710,7 @@ class _PfOrderSearchCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w500,
-                      color: signflag == '1'
-                          ? const Color(0xFF00A870)
-                          : const Color(0xFFD54B5A),
+                      color: signflag == '1' ? const Color(0xFF00A870) : const Color(0xFFD54B5A),
                     ),
                   ),
                 ],
@@ -786,16 +721,14 @@ class _PfOrderSearchCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       '单号：$billno',
-                      style: const TextStyle(
-                          fontSize: 12, color: Color(0xFF7A7A7A)),
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   const SizedBox(width: 12),
                   Text(
                     '单据金额：$billamt',
-                    style: const TextStyle(
-                        fontSize: 12, color: Color(0xFF7A7A7A)),
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
                   ),
                 ],
               ),
@@ -805,8 +738,7 @@ class _PfOrderSearchCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       '订货门店：$storename',
-                      style: const TextStyle(
-                          fontSize: 12, color: Color(0xFF7A7A7A)),
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -815,8 +747,7 @@ class _PfOrderSearchCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 '制单时间：$createtime',
-                style: const TextStyle(
-                    fontSize: 12, color: Color(0xFF7A7A7A)),
+                style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
               ),
             ],
           ),

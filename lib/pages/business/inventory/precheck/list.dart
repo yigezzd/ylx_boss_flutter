@@ -400,6 +400,7 @@ class _InventoryPrecheckListPageState extends State<InventoryPrecheckListPage>
                             const _FilterTag('分类盘点', '2'),
                             const _FilterTag('供应商盘点', '3'),
                             const _FilterTag('品牌盘点', '4'),
+                            const _FilterTag('货位号盘点', '5'),
                           ].map((tag) {
                             final active = tmpChecktype == tag.value;
                             return GestureDetector(
@@ -760,7 +761,8 @@ class _InventoryPrecheckListPageState extends State<InventoryPrecheckListPage>
                     child: _PrecheckCard(
                       item: _list[index],
                       onTap: () async {
-                        if (!PermissionUtils.checkPermission('013702', showTip: false)) {
+                        // 查看明细用列表查看权限 013701（013702 仅用于新增入口）
+                        if (!PermissionUtils.checkPermission('013701', showTip: false)) {
                           Toast.show('你无权查看单据明细，请在后台修改权限');
                           return;
                         }

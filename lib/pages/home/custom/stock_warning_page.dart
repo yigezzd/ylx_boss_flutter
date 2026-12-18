@@ -40,9 +40,8 @@ class _StockWarningPageState extends State<StockWarningPage> {
           if (title.isEmpty) {
             continue;
           }
-          // 只显示特定类型（对齐 Vue: 商品即将过期/库存不足/库存积压/供应商过期提醒）
-          // 客户未结单据提醒暂时隐藏（对齐 Vue stockWarning.vue），恢复时在列表末尾加回 '客户未结单据提醒'
-          if (!['商品即将过期', '库存不足', '库存积压', '供应商过期提醒'].contains(title)) {
+          // 只显示特定类型（对齐 Vue: 商品即将过期/库存不足/库存积压/供应商过期提醒/客户未结单据提醒）
+          if (!['商品即将过期', '库存不足', '库存积压', '供应商过期提醒', '客户未结单据提醒'].contains(title)) {
             continue;
           }
 

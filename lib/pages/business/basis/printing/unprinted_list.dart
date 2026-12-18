@@ -10,6 +10,7 @@ import 'package:flutter_deer/res/constant.dart';
 import 'package:flutter_deer/util/gprinter.dart';
 import 'package:flutter_deer/util/math_utils.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
+import 'package:flutter_deer/widgets/detail_index_badge.dart';
 import 'package:flutter_deer/widgets/my_app_bar.dart';
 import 'package:sp_util/sp_util.dart';
 
@@ -442,6 +443,7 @@ class _UnprintedListPageState extends State<UnprintedListPage> {
                         final item = _dataList[i];
                         return _UnprintedCard(
                           item: item,
+                          index: i + 1,
                           onToggle: () {
                             setState(() => item['_checked'] = !(item['_checked'] == true));
                           },
@@ -547,12 +549,14 @@ class _UnprintedListPageState extends State<UnprintedListPage> {
 class _UnprintedCard extends StatelessWidget {
   const _UnprintedCard({
     required this.item,
+    required this.index,
     required this.onToggle,
     required this.onDelete,
     required this.onQtyChanged,
   });
 
   final Map<String, dynamic> item;
+  final int index;
   final VoidCallback onToggle;
   final VoidCallback onDelete;
   final ValueChanged<int> onQtyChanged;
@@ -595,16 +599,27 @@ class _UnprintedCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // 商品名称 + 删除按钮
+                  // 商品序号 + 名称 + 删除按钮
                   Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          size.isNotEmpty ? '$name($size)' : name,
-                          style: const TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF333333)),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            DetailIndexBadge(
+                                index: index, margin: const EdgeInsets.only(right: 6, top: 2)),
+                            Expanded(
+                              child: Text(
+                                size.isNotEmpty ? '$name($size)' : name,
+                                style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF333333)),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       GestureDetector(

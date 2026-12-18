@@ -5,6 +5,7 @@ import 'package:flutter_deer/net/http_helper.dart';
 import 'package:flutter_deer/util/math_utils.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
 import 'package:flutter_deer/widgets/qr_code_scanner_page.dart';
+import 'package:flutter_deer/widgets/row_index_badge.dart';
 
 /// WMS 收货托盘编辑页（对齐 Vue wms/receiveTakList/palletEdit.vue）
 ///
@@ -607,13 +608,22 @@ class _WmsReceivePalletEditPageState extends State<WmsReceivePalletEditPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '$productname${size.isNotEmpty ? '（$size）' : ''}',
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF111827),
-                    ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // 明细序号：圆形数字徽标（删除模式下隐藏，对齐小程序端）
+                      if (!_isDel) RowIndexBadge(index: idx + 1),
+                      Expanded(
+                        child: Text(
+                          '$productname${size.isNotEmpty ? '（$size）' : ''}',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF111827),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 4),
                   Text(

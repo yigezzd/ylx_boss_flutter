@@ -26,6 +26,7 @@ import 'package:flutter_deer/util/toast_utils.dart';
 import 'package:flutter_deer/widgets/boss_svg_icon.dart';
 import 'package:flutter_deer/widgets/load_image.dart';
 import 'package:flutter_deer/widgets/qr_code_scanner_page.dart';
+import 'package:flutter_deer/widgets/row_index_badge.dart';
 import 'package:flutter_deer/widgets/select_field_item.dart';
 import 'package:flutter_deer/widgets/unsaved_changes_dialog.dart';
 import 'package:sp_util/sp_util.dart';
@@ -285,6 +286,7 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
         });
       },
       getRows: () => _items.map((row) => row.rawData).toList(),
+      getStoretype: () => _storetype,
     );
 
     if (_isEdit) {
@@ -563,9 +565,9 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
     // Detail warehouse parameter on: every row needs a warehouse, then sync the
     // header warehouse from the first row for backend and print fallbacks.
     if (_isPfDetailCounter) {
-      final int missingRow = _pfCounter.validateRows();
-      if (missingRow > 0) {
-        Toast.show('第$missingRow行请选择仓库！');
+      final String? counterError = _pfCounter.validateRows();
+      if (counterError != null) {
+        Toast.show(counterError);
         return;
       }
       _pfCounter.syncHeaderCounter();
@@ -1069,8 +1071,9 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
           }
           row.priceController.text = row.rawData!['price']?.toString() ?? '0';
           row.amt = _fd3(row.rawData!['amt']);
-          // Keep a legal row warehouse, otherwise fall back to the base warehouse.
-          _pfCounter.applyRowDefaultCounter(row.rawData);
+          // New row from product selection: validate temperature and fall back to
+          // the default warehouse (aligned with zmProMax r144222).
+          _pfCounter.ensureRowCounterForProduct(row.rawData);
           // unshift 到列表首位（新增商品置顶显示）
           _items.insert(0, row);
         }
@@ -1294,8 +1297,9 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
           // 所有字段同步完成后，统一定义默认值和金额（对齐 lxAss defValSet）
           _defValSet(row.rawData!);
           row.amt = _fd3(row.rawData!['amt']);
-          // Keep a legal row warehouse, otherwise fall back to the base warehouse.
-          _pfCounter.applyRowDefaultCounter(row.rawData);
+          // New row from scanning: validate temperature and fall back to the
+          // default warehouse (aligned with zmProMax r144222).
+          _pfCounter.ensureRowCounterForProduct(row.rawData);
           // unshift 到列表首位（对齐 lxAss）
           _items.insert(0, row);
         });
@@ -1326,8 +1330,9 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
       // 统一定义默认值和金额（对齐 lxAss defValSet）
       _defValSet(row.rawData!);
       row.amt = _fd3(row.rawData!['amt']);
-      // Keep a legal row warehouse, otherwise fall back to the base warehouse.
-      _pfCounter.applyRowDefaultCounter(row.rawData);
+      // New row from scanning: validate temperature and fall back to the
+      // default warehouse (aligned with zmProMax r144222).
+      _pfCounter.ensureRowCounterForProduct(row.rawData);
       // unshift 到列表首位（对齐 lxAss）
       _items.insert(0, row);
     });
@@ -1661,10 +1666,10 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
       initialSelectedId: row.rawData?['counterid']?.toString(),
     );
     if (result == null || !mounted) return;
-    // Same rule as the PC dropdown options: storage type must match.
-    if (!PfDetailCounterController.isCounterMatched(
-        row.rawData?['memorytype'], result['countertype'])) {
-      Toast.show('该商品的存储方式与所选仓库类型不匹配');
+    // Same rule as the PC dropdown options: storage type must match for
+    // headquarters/distribution centers (aligned with zmProMax r144222).
+    if (!_pfCounter.isCounterAllowed(row.rawData, result)) {
+      Toast.show('该商品存储方式与仓库类型不匹配，请重新选择仓库！');
       return;
     }
     setState(() {
@@ -2927,21 +2932,33 @@ class _PFDetailItemState extends State<_PFDetailItem> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        () {
-                          final productName =
-                              raw?['productname']?.toString() ?? raw?['name']?.toString() ?? '';
-                          final size = raw?['size']?.toString() ?? '';
-                          final unit = raw?['unit']?.toString() ?? '';
-                          final buf = StringBuffer(productName);
-                          if (size.isNotEmpty) buf.write('/$size');
-                          if (unit.isNotEmpty) buf.write('（$unit）');
-                          return buf.toString();
-                        }(),
-                        style: const TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF111827)),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // 明细序号：蓝色圆形数字徽标（对齐 lxAss .row-index，删除模式不显示）
+                          if (!widget.isSelectMode) RowIndexBadge(index: widget.index + 1),
+                          Expanded(
+                            child: Text(
+                              () {
+                                final productName = raw?['productname']?.toString() ??
+                                    raw?['name']?.toString() ??
+                                    '';
+                                final size = raw?['size']?.toString() ?? '';
+                                final unit = raw?['unit']?.toString() ?? '';
+                                final buf = StringBuffer(productName);
+                                if (size.isNotEmpty) buf.write('/$size');
+                                if (unit.isNotEmpty) buf.write('（$unit）');
+                                return buf.toString();
+                              }(),
+                              style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF111827)),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                       if (barcode.isNotEmpty) ...[
                         const SizedBox(height: 2),

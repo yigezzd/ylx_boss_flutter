@@ -321,22 +321,25 @@ class _AddPackagePageState extends State<AddPackagePage> {
       }
     }
 
-    // 条码重复校验
-    for (final b in widget.existingBarcodes) {
-      if (b == barcode) {
-        Toast.show('包装条码已存在');
+    // 条码重复模式(codeOnlyBarcodeRecord=1)下放开包装条码与商品/规格/其他包装条码的比较，
+    // 对齐 Web bug10394
+    if (loginCfg['codeOnlyBarcodeRecord']?.toString() != '1') {
+      for (final b in widget.existingBarcodes) {
+        if (b == barcode) {
+          Toast.show('包装条码已存在');
+          return;
+        }
+      }
+      for (final b in widget.specBarcodes) {
+        if (b == barcode) {
+          Toast.show('包装条码不能和规格条码相同');
+          return;
+        }
+      }
+      if (barcode == widget.mainBarcode && widget.mainBarcode.isNotEmpty) {
+        Toast.show('包装条码不能和商品条码相同');
         return;
       }
-    }
-    for (final b in widget.specBarcodes) {
-      if (b == barcode) {
-        Toast.show('包装条码不能和规格条码相同');
-        return;
-      }
-    }
-    if (barcode == widget.mainBarcode && widget.mainBarcode.isNotEmpty) {
-      Toast.show('包装条码不能和商品条码相同');
-      return;
     }
 
     // 新增态补默认空字段（对齐小程序新增 query）；编辑态以原行数据为底展开，

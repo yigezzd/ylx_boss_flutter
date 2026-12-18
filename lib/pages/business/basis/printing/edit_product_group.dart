@@ -9,6 +9,7 @@ import 'package:flutter_deer/res/constant.dart';
 import 'package:flutter_deer/util/barcode_utils.dart';
 import 'package:flutter_deer/util/math_utils.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
+import 'package:flutter_deer/widgets/detail_index_badge.dart';
 import 'package:flutter_deer/widgets/my_app_bar.dart';
 import 'package:flutter_deer/widgets/qr_code_scanner_page.dart';
 import 'package:sp_util/sp_util.dart';
@@ -618,66 +619,14 @@ class _EditProductGroupPageState extends State<EditProductGroupPage> {
       cacheExtent: 800,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       itemCount: _orders.length,
-      itemBuilder: (ctx, i) {
-        final item = _orders[i];
-        final name = item['name']?.toString() ?? '';
-        final size = item['size']?.toString() ?? '';
-        final unit = item['unit']?.toString() ?? '';
-        final mprice1 = double.tryParse(item['mprice1']?.toString() ?? '') ?? 0;
-        final sellprice = double.tryParse(item['sellprice']?.toString() ?? '') ?? 0;
-        final checked = item['checked'] == true;
-
-        return RepaintBoundary(
-          child: GestureDetector(
-            onTap:
-                (showItemCheckbox || _isDelMode) ? () => _toggleItem(i) : () => _openProDetails(i),
-            behavior: HitTestBehavior.opaque,
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              decoration: const BoxDecoration(
-                border: Border(top: BorderSide(color: Color(0xFFE2E2E2))),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '$name${size.isNotEmpty ? '/$size' : ''}($unit)',
-                          style: const TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF000000)),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text('会员价：${MathUtils.formatDecimal(2, mprice1)}',
-                                  style: const TextStyle(fontSize: 12, color: _subTextColor)),
-                            ),
-                            Text('零售价：${MathUtils.formatDecimal(2, sellprice)}',
-                                style: const TextStyle(fontSize: 12, color: _subTextColor)),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (showItemCheckbox) ...[
-                    const SizedBox(width: 8),
-                    Icon(
-                      checked ? Icons.check_box : Icons.check_box_outline_blank,
-                      size: 22,
-                      color: checked ? _primaryColor : const Color(0xFFCCCCCC),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+      itemBuilder: (ctx, i) => RepaintBoundary(
+        child: _ProductCard(
+          item: _orders[i],
+          index: i + 1,
+          showCheckbox: showItemCheckbox,
+          onTap: (showItemCheckbox || _isDelMode) ? () => _toggleItem(i) : () => _openProDetails(i),
+        ),
+      ),
     );
   }
 
@@ -797,6 +746,92 @@ class _EditProductGroupPageState extends State<EditProductGroupPage> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 商品明细卡片（独立 StatelessWidget + RepaintBoundary，序号徽章对齐小程序）
+class _ProductCard extends StatelessWidget {
+  const _ProductCard({
+    required this.item,
+    required this.index,
+    required this.showCheckbox,
+    required this.onTap,
+  });
+
+  final Map<String, dynamic> item;
+  final int index;
+  final bool showCheckbox;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    const Color primaryColor = Color(0xFF006EFF);
+    const Color subTextColor = Color(0xFF7A7A7A);
+    // 名称字段回退 productname，单位存在时才拼接
+    final nameRaw = item['name']?.toString() ?? '';
+    final name = nameRaw.isNotEmpty ? nameRaw : (item['productname']?.toString() ?? '');
+    final size = item['size']?.toString() ?? '';
+    final unit = item['unit']?.toString() ?? item['unitname']?.toString() ?? '';
+    final mprice1 = double.tryParse(item['mprice1']?.toString() ?? '') ?? 0;
+    final sellprice = double.tryParse(item['sellprice']?.toString() ?? '') ?? 0;
+    final checked = item['checked'] == true;
+
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: Color(0xFFE2E2E2))),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      DetailIndexBadge(
+                          index: index, margin: const EdgeInsets.only(right: 6, top: 2)),
+                      Expanded(
+                        child: Text(
+                          '$name${size.isNotEmpty ? '/$size' : ''}${unit.isNotEmpty ? '($unit)' : ''}',
+                          style: const TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF000000)),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text('会员价：${MathUtils.formatDecimal(2, mprice1)}',
+                            style: const TextStyle(fontSize: 12, color: subTextColor)),
+                      ),
+                      Text('零售价：${MathUtils.formatDecimal(2, sellprice)}',
+                          style: const TextStyle(fontSize: 12, color: subTextColor)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            if (showCheckbox) ...[
+              const SizedBox(width: 8),
+              Icon(
+                checked ? Icons.check_box : Icons.check_box_outline_blank,
+                size: 22,
+                color: checked ? primaryColor : const Color(0xFFCCCCCC),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

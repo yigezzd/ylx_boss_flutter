@@ -26,6 +26,7 @@ import 'package:flutter_deer/widgets/boss_svg_icon.dart';
 import 'package:flutter_deer/widgets/common_select_sheet.dart';
 import 'package:flutter_deer/widgets/load_image.dart';
 import 'package:flutter_deer/widgets/qr_code_scanner_page.dart';
+import 'package:flutter_deer/widgets/row_index_badge.dart';
 import 'package:flutter_deer/widgets/select_field_item.dart';
 import 'package:flutter_deer/widgets/unsaved_changes_dialog.dart';
 import 'package:sp_util/sp_util.dart';
@@ -2756,6 +2757,8 @@ class _DetailItemState extends State<_DetailItem> {
                     ),
                     const SizedBox(width: 8),
                   ],
+                  // 明细序号：对齐 Web 端 .row-index，选择（删除勾选）模式下隐藏
+                  if (!widget.isSelectMode) RowIndexBadge(index: widget.index + 1),
                   // 列1: 商品名称
                   Expanded(
                     flex: 6,

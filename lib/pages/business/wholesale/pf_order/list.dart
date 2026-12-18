@@ -41,6 +41,12 @@ class _PfOrderListPageState extends State<PfOrderListPage>
   bool _loading = false;
   bool _hasMore = true;
 
+  /// 分页大小（请求参数与 _hasMore 判定必须同源，避免魔法数不一致）
+  static const int _pageSize = 20;
+
+  /// 列表查看权限：本项目约定列表/明细用 01 码，新增入口用 02 码（012202 仅用于新增）
+  bool get _canView => PermissionUtils.checkPermission('012201', showTip: false);
+
   List<Map<String, dynamic>> _list = [];
 
   late DateTime _startDate;
@@ -85,7 +91,7 @@ class _PfOrderListPageState extends State<PfOrderListPage>
     logEnter();
     // 默认勾选当前登录机构（对齐 Vue paramsD: sids=[store.id]）
     _loadDefaultStore();
-    if (!PermissionUtils.checkPermission('012201', showTip: false)) {
+    if (!_canView) {
       Toast.show('你无权查看批发订货，请在后台修改权限');
       return;
     }
@@ -95,6 +101,8 @@ class _PfOrderListPageState extends State<PfOrderListPage>
 
   void _onTabChanged() {
     if (_tabController.indexIsChanging) return;
+    // 无查看权限时不发起请求，避免切换 Tab 绕过 initState 的权限校验
+    if (!_canView) return;
     setState(() {
       _statusIndex = _tabController.index;
       _page = 1;
@@ -168,6 +176,17 @@ class _PfOrderListPageState extends State<PfOrderListPage>
       '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   Future<void> _loadData() {
+    // 权限兜底：Tab 切换 / 下拉刷新 / 滚动加载都会汇聚到这里，防止绕过首屏校验
+    if (!_canView) {
+      if (mounted) {
+        setState(() {
+          _list = [];
+          _hasMore = false;
+          _loading = false;
+        });
+      }
+      return Future.value();
+    }
     if (_loading) return Future.value();
     setState(() => _loading = true);
     logQuery(_page);
@@ -181,7 +200,7 @@ class _PfOrderListPageState extends State<PfOrderListPage>
       'field': 'createtime',
       'type': 'desc',
       'page': _page,
-      'pagesize': 20,
+      'pagesize': _pageSize,
       'billno': _searchController.text.trim(),
       'datetype': '1',
       'signflag': signflag,
@@ -194,15 +213,18 @@ class _PfOrderListPageState extends State<PfOrderListPage>
       if (_filterDhflag.isNotEmpty) 'dhflag': _filterDhflag,
     }).then((result) {
       final data = result['data'];
-      final list = (data is Map<String, dynamic> ? data['list'] : null) as List? ?? [];
+      final map = data is Map<String, dynamic> ? data : const <String, dynamic>{};
+      final list = (map['list'] as List?) ?? [];
       final rows = list.cast<Map<String, dynamic>>();
+      // 优先用后端 total 判定是否还有下一页；未返回 total 时退回"本页是否满页"
+      final int? total = int.tryParse(map['total']?.toString() ?? '');
       setState(() {
         if (_page == 1) {
           _list = rows;
         } else {
           _list.addAll(rows);
         }
-        _hasMore = rows.length >= 20;
+        _hasMore = total != null ? _list.length < total : rows.length >= _pageSize;
       });
     }).catchError((_) {
       setState(() => _hasMore = false);
@@ -212,6 +234,8 @@ class _PfOrderListPageState extends State<PfOrderListPage>
   }
 
   Future<void> _onRefresh() async {
+    // 无查看权限时不刷新（_loadData 内部还有一层权限兜底）
+    if (!_canView) return;
     await _refreshReviewConfig();
     _page = 1;
     _hasMore = true;
@@ -974,8 +998,8 @@ class _PfOrderListPageState extends State<PfOrderListPage>
                     child: _PfOrderCard(
                       item: _list[index],
                       onTap: () async {
-                        // 对齐 Vue：卡片点击校验列表查看权限 012201（新增入口才是 012202）
-                        if (!PermissionUtils.checkPermission('012201', showTip: false)) {
+                        // 卡片点击校验列表查看权限（012202 仅用于新增入口）
+                        if (!_canView) {
                           Toast.show('你无权查看批发订货，请在后台修改权限');
                           return;
                         }

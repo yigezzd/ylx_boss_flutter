@@ -3,6 +3,7 @@ import 'package:flutter_deer/net/http_api.dart';
 import 'package:flutter_deer/net/http_helper.dart';
 import 'package:flutter_deer/util/math_utils.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
+import 'package:flutter_deer/widgets/detail_index_badge.dart';
 import 'package:flutter_deer/widgets/my_app_bar.dart';
 
 /// 单据详情页（标签打印 → 单据明细 → 选择商品）
@@ -196,6 +197,7 @@ class _ReceiptDetailPageState extends State<ReceiptDetailPage> {
       itemBuilder: (ctx, i) => RepaintBoundary(
         child: _DetailCard(
           item: _detailList[i],
+          index: i + 1,
           showBatch: widget.notype != 2,
           onTap: () => _toggleItem(i),
         ),
@@ -273,16 +275,20 @@ class _ReceiptDetailPageState extends State<ReceiptDetailPage> {
 
 /// 明细卡片组件（对齐小程序：平铺列表 + 底部分隔线）
 class _DetailCard extends StatelessWidget {
-  const _DetailCard({required this.item, required this.onTap, this.showBatch = true});
+  const _DetailCard(
+      {required this.item, required this.index, required this.onTap, this.showBatch = true});
   final Map<String, dynamic> item;
+  final int index;
   final VoidCallback onTap;
   final bool showBatch;
 
   @override
   Widget build(BuildContext context) {
-    final name = item['name']?.toString() ?? '';
+    // 调价单等单据明细名称字段可能为 productname，回退取值
+    final nameRaw = item['name']?.toString() ?? '';
+    final name = nameRaw.isNotEmpty ? nameRaw : (item['productname']?.toString() ?? '');
     final size = item['size']?.toString() ?? '';
-    final unit = item['unit']?.toString() ?? '';
+    final unit = item['unit']?.toString() ?? item['unitname']?.toString() ?? '';
     final batchno = item['batchno']?.toString() ?? '';
     final qty = double.tryParse(item['qty']?.toString() ?? '') ?? 0;
     final sellprice = double.tryParse(item['sellprice']?.toString() ?? '') ?? 0;
@@ -299,17 +305,26 @@ class _DetailCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 第一行：名称 + 复选框
+            // 第一行：序号 + 名称 + 复选框
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    // 对齐小程序：名称/规格(单位)
-                    '$name${size.isNotEmpty ? '/$size' : ''}($unit)',
-                    style: const TextStyle(
-                        fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF000000)),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      DetailIndexBadge(
+                          index: index, margin: const EdgeInsets.only(right: 6, top: 2)),
+                      Expanded(
+                        child: Text(
+                          // 对齐小程序：名称/规格(单位)，单位存在时才拼接
+                          '$name${size.isNotEmpty ? '/$size' : ''}${unit.isNotEmpty ? '($unit)' : ''}',
+                          style: const TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF000000)),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 Icon(

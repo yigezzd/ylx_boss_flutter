@@ -17,6 +17,7 @@ import 'package:flutter_deer/util/math_utils.dart';
 import 'package:flutter_deer/util/permission_utils.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
 import 'package:flutter_deer/widgets/boss_svg_icon.dart';
+import 'package:flutter_deer/widgets/detail_index_badge.dart';
 import 'package:flutter_deer/widgets/my_app_bar.dart';
 import 'package:flutter_deer/widgets/qr_code_scanner_page.dart';
 import 'package:sp_util/sp_util.dart';
@@ -810,16 +811,27 @@ class _LabelPrintHomePageState extends State<LabelPrintHomePage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 商品名称 + 删除按钮
+              // 商品序号 + 名称 + 删除按钮
               Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      size.isNotEmpty ? '$name($size)$unit' : '$name$unit',
-                      style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF333333)),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        DetailIndexBadge(
+                            index: index + 1, margin: const EdgeInsets.only(right: 6, top: 2)),
+                        Expanded(
+                          child: Text(
+                            size.isNotEmpty ? '$name($size)$unit' : '$name$unit',
+                            style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF333333)),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   GestureDetector(

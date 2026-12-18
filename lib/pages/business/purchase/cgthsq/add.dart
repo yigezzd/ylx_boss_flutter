@@ -21,6 +21,7 @@ import 'package:flutter_deer/util/toast_utils.dart';
 import 'package:flutter_deer/widgets/boss_svg_icon.dart';
 import 'package:flutter_deer/widgets/load_image.dart';
 import 'package:flutter_deer/widgets/qr_code_scanner_page.dart';
+import 'package:flutter_deer/widgets/row_index_badge.dart';
 import 'package:flutter_deer/widgets/select_field_item.dart';
 import 'package:flutter_deer/widgets/unsaved_changes_dialog.dart';
 import 'package:flutter_deer/widgets/voice_recognition_dialog.dart';
@@ -1509,6 +1510,7 @@ class _CgthsqAddPageState extends State<CgthsqAddPage> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
             child: const Text('取消', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)))
       ]));
+
   /// 构建选择页 selectList：将当前明细行转换为选择页所需的预选中格式
   /// 对齐小程序 selectProduct.vue selectList 参数（退货申请传 detaillist）
   List<Map<String, dynamic>> _buildSelectList() {
@@ -2096,11 +2098,16 @@ class _DetailItemState extends State<_DetailItem> {
               Expanded(
                   flex: 5,
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(
-                        '$name${size.isNotEmpty ? '/$size' : ''}${unit.isNotEmpty ? '($unit)' : ''}',
-                        style: const TextStyle(fontSize: 13, color: Color(0xFF111827)),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis),
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      // 明细序号：圆形数字徽标
+                      RowIndexBadge(index: widget.index + 1),
+                      Expanded(
+                          child: Text(
+                              '$name${size.isNotEmpty ? '/$size' : ''}${unit.isNotEmpty ? '($unit)' : ''}',
+                              style: const TextStyle(fontSize: 13, color: Color(0xFF111827)),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis)),
+                    ]),
                     if (barcode.isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(barcode, style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),

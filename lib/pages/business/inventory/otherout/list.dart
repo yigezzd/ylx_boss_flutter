@@ -771,7 +771,8 @@ class _InventoryOtheroutListPageState extends State<InventoryOtheroutListPage>
                         child: _OtheroutCard(
                             item: _list[index],
                             onTap: () async {
-                              if (!PermissionUtils.checkPermission('013902', showTip: false)) {
+                              // 查看明细用列表查看权限 013901（013902 仅用于新增入口）
+                              if (!PermissionUtils.checkPermission('013901', showTip: false)) {
                                 Toast.show('你无权查看单据明细，请在后台修改权限');
                                 return;
                               }

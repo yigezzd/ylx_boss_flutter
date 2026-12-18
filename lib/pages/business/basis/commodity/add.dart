@@ -1226,7 +1226,8 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
       return false;
     }
     // 条码重复校验：商品条码不能和包装条码、规格条码相同（Vue L467-476）
-    if (barcode.isNotEmpty) {
+    // 条码重复模式(codeOnlyBarcodeRecord=1)下放开与包装/规格条码的比较，对齐 Web bug10394
+    if (_codeOnlyBarcodeRecord != 1 && barcode.isNotEmpty) {
       final dupPack = _packList.any((item) =>
           (item['sbarcode']?.toString().isNotEmpty ?? false) &&
           item['sbarcode']?.toString() == barcode);
@@ -2804,29 +2805,33 @@ class _CommodityAddPageState extends State<CommodityAddPage> with TickerProvider
 
                 final inputBarcode = packbarcodeCtrl.text.trim();
 
-                // 校验包装条码是否与其他包装条码重复（排除自身）
-                for (int i = 0; i < _packList.length; i++) {
-                  if (i == editIndex) continue;
-                  if (_packList[i]['packbarcode']?.toString() == inputBarcode &&
-                      inputBarcode.isNotEmpty) {
-                    Toast.show('包装条码已存在');
+                // 条码重复模式(codeOnlyBarcodeRecord=1)下放开包装条码与商品/规格/其他包装条码的比较，
+                // 对齐 Web bug10394
+                if (_codeOnlyBarcodeRecord != 1) {
+                  // 校验包装条码是否与其他包装条码重复（排除自身）
+                  for (int i = 0; i < _packList.length; i++) {
+                    if (i == editIndex) continue;
+                    if (_packList[i]['packbarcode']?.toString() == inputBarcode &&
+                        inputBarcode.isNotEmpty) {
+                      Toast.show('包装条码已存在');
+                      return;
+                    }
+                  }
+
+                  // 校验包装条码是否与规格条码冲突
+                  for (final spec in _sizedata) {
+                    if (spec['sbarcode']?.toString() == inputBarcode && inputBarcode.isNotEmpty) {
+                      Toast.show('包装条码不能和规格条码相同');
+                      return;
+                    }
+                  }
+
+                  // 校验包装条码是否与商品主条码冲突
+                  final mainBarcode = _form['barcode']?.toString().trim() ?? '';
+                  if (inputBarcode == mainBarcode && inputBarcode.isNotEmpty) {
+                    Toast.show('包装条码不能和商品条码相同');
                     return;
                   }
-                }
-
-                // 校验包装条码是否与规格条码冲突
-                for (final spec in _sizedata) {
-                  if (spec['sbarcode']?.toString() == inputBarcode && inputBarcode.isNotEmpty) {
-                    Toast.show('包装条码不能和规格条码相同');
-                    return;
-                  }
-                }
-
-                // 校验包装条码是否与商品主条码冲突
-                final mainBarcode = _form['barcode']?.toString().trim() ?? '';
-                if (inputBarcode == mainBarcode && inputBarcode.isNotEmpty) {
-                  Toast.show('包装条码不能和商品条码相同');
-                  return;
                 }
 
                 setState(() {

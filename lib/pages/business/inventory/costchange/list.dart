@@ -657,7 +657,8 @@ class _InventoryCostchangeListPageState extends State<InventoryCostchangeListPag
                         child: _CostchangeCard(
                             item: _list[index],
                             onTap: () async {
-                              if (!PermissionUtils.checkPermission('014202', showTip: false)) {
+                              // 查看明细用列表查看权限 014201（014202 仅用于新增入口）
+                              if (!PermissionUtils.checkPermission('014201', showTip: false)) {
                                 Toast.show('你无权查看单据明细，请在后台修改权限');
                                 return;
                               }

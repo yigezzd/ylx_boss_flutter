@@ -31,6 +31,7 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
   final TextEditingController _plannameCtrl = TextEditingController();
   final TextEditingController _storeCtrl = TextEditingController();
   final TextEditingController _warehouseCtrl = TextEditingController();
+  final TextEditingController _locationPrefixCtrl = TextEditingController();
   final TextEditingController _remarkCtrl = TextEditingController();
 
   String? _bsid; // 机构ID
@@ -39,7 +40,7 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
   String? _countername;
   String _clearflag = '1'; // 0=库存不变 1=库存清零
   String _openflag = '1'; // 1=营业中盘点 0=停业盘点
-  int _checktype = 2; // 1=全场 2=分类 3=供应商 4=品牌
+  int _checktype = 2; // 1=全场 2=分类 3=供应商 4=品牌 5=货位号
   int _lockmode = 2; // Lock mode for checktype=1: 1=system immediate lock, 2=manual lock
   int _lockflag = 0; // Lock status for checktype=1: 0=not locked, 1=lock immediately
   List<Map<String, dynamic>> _typeList = []; // 分类/供应商/品牌列表
@@ -103,6 +104,7 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
           _plannameCtrl.text = data['planname']?.toString() ?? '';
           _storeCtrl.text = data['storename']?.toString() ?? '';
           _warehouseCtrl.text = data['countername']?.toString() ?? '';
+          _locationPrefixCtrl.text = data['locationprefix']?.toString() ?? '';
           _remarkCtrl.text = data['remark']?.toString() ?? '';
           _bsid = data['bsid']?.toString();
           _storename = data['storename']?.toString();
@@ -129,6 +131,7 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
     _plannameCtrl.dispose();
     _storeCtrl.dispose();
     _warehouseCtrl.dispose();
+    _locationPrefixCtrl.dispose();
     _remarkCtrl.dispose();
     super.dispose();
   }
@@ -194,6 +197,7 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
       _clearflag,
       _openflag,
       _checktype.toString(),
+      _locationPrefixCtrl.text,
       _lockmode.toString(),
       _lockflag.toString(),
       _remarkCtrl.text,
@@ -254,7 +258,13 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
       Toast.show('请选择仓库');
       return;
     }
-    if (_checktype != 1 && _typeList.isEmpty) {
+    if (_checktype == 5) {
+      // Location prefix is required for location-based inventory (align zmProMax)
+      if (_locationPrefixCtrl.text.trim().isEmpty) {
+        Toast.show('请输入货位号前缀！');
+        return;
+      }
+    } else if (_checktype != 1 && _typeList.isEmpty) {
       final tip = _checktype == 2
           ? '请选择分类'
           : _checktype == 3
@@ -274,10 +284,13 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
       'clearflag': _clearflag,
       'openflag': _openflag,
       'checktype': _checktype,
+      'locationprefix': _locationPrefixCtrl.text.trim(),
       'lockmode': _lockmode,
       'lockflag': _lockflag,
       'remark': _remarkCtrl.text.trim(),
-      'stockPlanItemtypeResp': _typeList,
+      // Full and location inventory do not maintain type details (align zmProMax)
+      'stockPlanItemtypeResp':
+          (_checktype == 1 || _checktype == 5) ? <Map<String, dynamic>>[] : _typeList,
     };
     if (_isEdit) params['billid'] = _billData!['billid'];
 
@@ -396,6 +409,7 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
       {'label': '分类盘点', 'value': 2},
       {'label': '供应商盘点', 'value': 3},
       {'label': '品牌盘点', 'value': 4},
+      {'label': '货位号盘点', 'value': 5},
       {'label': '全场盘点', 'value': 1},
     ];
     showModalBottomSheet<void>(
@@ -436,7 +450,10 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
                     }
                     // No line items yet: switch directly without the confirm dialog (align lxAss)
                     if (_typeList.isEmpty) {
-                      setState(() => _checktype = newVal);
+                      setState(() {
+                        _checktype = newVal;
+                        _syncLocationPrefix(newVal);
+                      });
                       return;
                     }
                     SchedulerBinding.instance.addPostFrameCallback((_) {
@@ -457,6 +474,7 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
                           setState(() {
                             _checktype = newVal;
                             _typeList = [];
+                            _syncLocationPrefix(newVal);
                           });
                         }
                       });
@@ -567,6 +585,11 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
     );
   }
 
+  // Non-location inventory must not keep a stale prefix after switching checktype (align zmProMax)
+  void _syncLocationPrefix(int checktype) {
+    if (checktype != 5) _locationPrefixCtrl.text = '';
+  }
+
   String _checktypeName(int v) {
     switch (v) {
       case 1:
@@ -577,6 +600,8 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
         return '供应商盘点';
       case 4:
         return '品牌盘点';
+      case 5:
+        return '货位号盘点';
       default:
         return '';
     }
@@ -613,7 +638,8 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
   // Info dialog for checktype explanation (align zmProMax inventoryPlan/edit.vue checktype popover)
   void _showChecktypeTip() {
     _showLockTip('全场盘点：支持盘点锁定，在盘点单审核时，对全场未盘商品的库存处理，可选保持不变或库存清零！\n\n'
-        '其他类型盘点：支持盘点锁定，在盘点单审核时，对所选盘点类型的未盘商品的库存处理，可选保持不变或库存清零！');
+        '其他类型盘点：支持盘点锁定，在盘点单审核时，对所选盘点类型的未盘商品的库存处理，可选保持不变或库存清零！\n\n'
+        '货位号盘点：按货位号前缀匹配货位范围内已绑定的商品，可再叠加分类/货商/品牌筛选商品。');
   }
 
   // Info dialog for lock mode explanation (align zmProMax lockmode popover)
@@ -798,6 +824,17 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
                         onInfoTap: _showChecktypeTip,
                       ),
                       _buildDivider(),
+                      // Location prefix is shown only for location-based inventory (align zmProMax)
+                      if (_checktype == 5) ...[
+                        _buildInputRow(
+                          label: '货位号前缀',
+                          controller: _locationPrefixCtrl,
+                          disabled: disabled,
+                          hintText: '请输入货位号前缀，如：100',
+                          maxLength: 50,
+                        ),
+                        _buildDivider(),
+                      ],
                       // Lock fields are always visible for any checktype (align zmProMax)
                       _buildSelectRow(
                         label: '锁定方式',
@@ -848,7 +885,8 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
                   ),
 
                   // ── 分类/供应商/品牌明细 ──
-                  if (_checktype != 1) ...[
+                  // Full and location inventory do not maintain type details (align zmProMax)
+                  if (_checktype != 1 && _checktype != 5) ...[
                     const SizedBox(height: 12),
                     Container(
                       decoration: BoxDecoration(
@@ -1393,6 +1431,8 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
     required TextEditingController controller,
     bool disabled = false,
     bool required = false,
+    String hintText = '请输入',
+    int? maxLength,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -1415,14 +1455,16 @@ class _InventoryPlanAddPageState extends State<InventoryPlanAddPage>
             child: TextField(
               controller: controller,
               enabled: !disabled,
+              maxLength: maxLength,
               textAlign: TextAlign.right,
               style: const TextStyle(fontSize: 14, color: Color(0xFF111827)),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 border: InputBorder.none,
                 isDense: true,
                 contentPadding: EdgeInsets.zero,
-                hintText: '请输入',
-                hintStyle: TextStyle(fontSize: 14, color: Color(0xFFD1D5DB)),
+                counterText: '',
+                hintText: hintText,
+                hintStyle: const TextStyle(fontSize: 14, color: Color(0xFFD1D5DB)),
               ),
             ),
           ),

@@ -1,10 +1,14 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_deer/net/http_api.dart';
 import 'package:flutter_deer/net/http_helper.dart';
+import 'package:flutter_deer/res/constant.dart';
 import 'package:flutter_deer/util/math_utils.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
 import 'package:flutter_deer/widgets/qr_code_scanner_page.dart';
+import 'package:sp_util/sp_util.dart';
 
 /// 新增/编辑规格页面
 /// 参考 boss 项目 addspec.vue
@@ -194,6 +198,20 @@ class _AddSpecPageState extends State<AddSpecPage> {
     }
   }
 
+  /// 读取 loginParamResp 配置（对齐 Vue loginParamResp.value）
+  Map<String, dynamic> _readLoginCfg() {
+    try {
+      final cfgStr = SpUtil.getString(Constant.loginParamResp) ?? '';
+      if (cfgStr.isNotEmpty) return jsonDecode(cfgStr) as Map<String, dynamic>;
+    } catch (_) {}
+    return {};
+  }
+
+  /// 条码重复模式（codeOnlyBarcodeRecord=1）下放开规格条码与商品/包装/其他规格条码的查重，
+  /// 对齐 Web bug10394
+  bool get _codeOnlyBarcodeRecord =>
+      _readLoginCfg()['codeOnlyBarcodeRecord']?.toString() == '1';
+
   void _save() {
     if (_sbarcodeCtrl.text.trim().isEmpty) {
       Toast.show('请输入规格条码');
@@ -206,27 +224,30 @@ class _AddSpecPageState extends State<AddSpecPage> {
 
     final inputBarcode = _sbarcodeCtrl.text.trim();
 
-    // 校验规格条码是否与其他规格条码重复（排除自身）
-    for (int i = 0; i < widget.sizedata.length; i++) {
-      if (i == widget.editIndex) continue;
-      if (widget.sizedata[i]['sbarcode']?.toString() == inputBarcode) {
-        Toast.show('规格条码已存在');
+    // 条码重复模式(codeOnlyBarcodeRecord=1)下放开规格条码与商品/包装/其他规格条码的比较
+    if (!_codeOnlyBarcodeRecord) {
+      // 校验规格条码是否与其他规格条码重复（排除自身）
+      for (int i = 0; i < widget.sizedata.length; i++) {
+        if (i == widget.editIndex) continue;
+        if (widget.sizedata[i]['sbarcode']?.toString() == inputBarcode) {
+          Toast.show('规格条码已存在');
+          return;
+        }
+      }
+
+      // 校验规格条码是否与包装条码冲突
+      for (final pack in widget.packpage) {
+        if (pack['sbarcode']?.toString() == inputBarcode) {
+          Toast.show('规格条码不能和包装条码相同');
+          return;
+        }
+      }
+
+      // 校验规格条码是否与商品主条码冲突
+      if (inputBarcode == widget.barcode && widget.barcode.isNotEmpty) {
+        Toast.show('规格条码不能和商品条码相同');
         return;
       }
-    }
-
-    // 校验规格条码是否与包装条码冲突
-    for (final pack in widget.packpage) {
-      if (pack['sbarcode']?.toString() == inputBarcode) {
-        Toast.show('规格条码不能和包装条码相同');
-        return;
-      }
-    }
-
-    // 校验规格条码是否与商品主条码冲突
-    if (inputBarcode == widget.barcode && widget.barcode.isNotEmpty) {
-      Toast.show('规格条码不能和商品条码相同');
-      return;
     }
 
     final result = <String, dynamic>{

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_deer/res/constant.dart';
+import 'package:flutter_deer/util/toast_utils.dart';
 import 'package:sp_util/sp_util.dart';
 
 /// 非供货资格商品校验弹窗结果（对齐小程序 handleNotMasterProduct）
@@ -92,4 +93,69 @@ Future<NotMasterProductResult> showNotMasterProductDialog(
   if (idx == 0) return NotMasterProductResult.removeThenSave;
   if (idx == 1) return NotMasterProductResult.keepAll;
   return NotMasterProductResult.cancel;
+}
+
+/// 静默判断：cgNotMasterProductFlag==3（不允许出入库）时，商品行供应商与单据供应商比对，
+/// 不匹配的商品不得进入明细（对齐 PC / 小程序）。不弹提示，供循环录入场景自行汇总。
+bool isNotMasterProductBlocked(Map<String, dynamic>? product, String? billSupid) {
+  if (product == null || getCgNotMasterProductFlag() != 3) return false;
+  final sup = (billSupid ?? '').trim();
+  final productSup = (product['supid']?.toString() ?? '').trim();
+  return sup.isNotEmpty && productSup.isNotEmpty && sup != productSup;
+}
+
+/// 单个商品录入前置拦截（扫码等）：不匹配时提示并返回 true，调用方应直接 return。
+bool blockNotMasterProduct(Map<String, dynamic>? product, String? billSupid) {
+  if (!isNotMasterProductBlocked(product, billSupid)) return false;
+  Toast.show('无法录入非供货资格的商品');
+  return true;
+}
+
+/// 选品页带回的批量录入前置拦截（对齐后台 filterNotMasterProducts）：
+///
+/// 仅 flag=3（不允许出入库）生效：与单据供应商不匹配的商品直接剔除，不进入明细，弹窗列明被拦截的商品；
+/// flag=2（允许出入库但提示）及其他模式不做入表前拦截，商品正常入表，由保存期 showNotMasterProductDialog 校验。
+///
+/// 返回值中 null 作为取消预留（当前仅 flag=3 生效，不会返回 null）；空列表表示全部被拦截。
+Future<List<Map<String, dynamic>>?> filterNotMasterProducts(
+  BuildContext context,
+  List<Map<String, dynamic>> list,
+  String? billSupid,
+) async {
+  final flag = getCgNotMasterProductFlag();
+  if (flag != 3) return list;
+  final sup = (billSupid ?? '').trim();
+  if (sup.isEmpty || list.isEmpty) return list;
+  final keptList = list.where((item) {
+    final productSup = (item['supid']?.toString() ?? '').trim();
+    return productSup.isEmpty || productSup == sup;
+  }).toList();
+  final badList = list.where((item) {
+    final productSup = (item['supid']?.toString() ?? '').trim();
+    return productSup.isNotEmpty && productSup != sup;
+  }).toList();
+  if (badList.isEmpty) return list;
+
+  final names = badList
+      .map((item) =>
+          item['productname']?.toString() ??
+          item['name']?.toString() ??
+          item['barcode']?.toString() ??
+          '')
+      .where((n) => n.isNotEmpty)
+      .toList();
+  final nameStr = names.length > 3 ? '${names.sublist(0, 3).join('、')}...' : names.join('、');
+
+  // 阻止模式：不匹配的商品直接剔除，不进入明细
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('无法录入非供货资格的商品'),
+      content: Text('以下 ${badList.length} 个商品未添加到明细：\n$nameStr'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('知道了')),
+      ],
+    ),
+  );
+  return keptList;
 }
