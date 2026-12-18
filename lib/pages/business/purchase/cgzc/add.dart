@@ -2277,23 +2277,26 @@ class _CgzcAddPageState extends State<CgzcAddPage> with LogPageMixin<CgzcAddPage
 
       setState(() {
         if (existing >= 0) {
-          final oldQty = double.tryParse(_items[existing].qtyController.text) ?? 0;
-          if (scaleInfo?.type == 'weight') {
-            _items[existing].qtyController.text =
-                MathUtils.formatDecimal(1, scaleInfo!.qty ?? oldQty + 1);
-          } else if (scaleInfo?.type == 'amount') {
-            final price = double.tryParse(_items[existing].priceController.text) ?? 0;
-            if (price > 0) {
+          // 弹窗手动输入模式：不自动累加，直接打开详情抽屉让用户确认数量
+          if (_scanSettings.scanQtyMode == 0) {
+            final oldQty = double.tryParse(_items[existing].qtyController.text) ?? 0;
+            if (scaleInfo?.type == 'weight') {
               _items[existing].qtyController.text =
-                  MathUtils.formatDecimal(1, (scaleInfo!.amount ?? 0) / price);
+                  MathUtils.formatDecimal(1, scaleInfo!.qty ?? oldQty + 1);
+            } else if (scaleInfo?.type == 'amount') {
+              final price = double.tryParse(_items[existing].priceController.text) ?? 0;
+              if (price > 0) {
+                _items[existing].qtyController.text =
+                    MathUtils.formatDecimal(1, (scaleInfo!.amount ?? 0) / price);
+              } else {
+                _items[existing].qtyController.text = MathUtils.formatDecimal(1, oldQty + 1);
+              }
             } else {
               _items[existing].qtyController.text = MathUtils.formatDecimal(1, oldQty + 1);
             }
-          } else {
-            _items[existing].qtyController.text = MathUtils.formatDecimal(1, oldQty + 1);
+            // 数量变更后重算金额（对齐 Vue writeData 失焦重算）
+            _recalcRowAmt(_items[existing]);
           }
-          // 数量变更后重算金额（对齐 Vue writeData 失焦重算）
-          _recalcRowAmt(_items[existing]);
         } else {
           double qty = 1;
           if (scaleInfo?.type == 'weight') {
@@ -2326,12 +2329,66 @@ class _CgzcAddPageState extends State<CgzcAddPage> with LogPageMixin<CgzcAddPage
         }
       });
 
+      // 弹窗手动输入模式：扫码后打开商品详情抽屉并自动聚焦数量输入框
+      if (_scanSettings.scanQtyMode == 1 && !_readOnly && !_isSelectMode) {
+        if (mounted) _editDetail(existing >= 0 ? existing : 0, autoFocusQty: true);
+        return;
+      }
+
       if (returnFocusNode != null && mounted) {
         returnFocusNode.requestFocus();
       }
     }).catchError((_) {
       if (mounted) Toast.show('查询商品失败');
     });
+  }
+
+  /// 商品详情抽屉（扫码弹窗模式打开时自动聚焦数量输入框并全选文本）
+  Future<void> _editDetail(int index, {bool autoFocusQty = false}) async {
+    if (_isSelectMode) return;
+    final row = _items[index];
+    if ((row.prodid ?? '').isEmpty) return;
+    final result = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => AnimatedPadding(
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+        // 键盘弹起时弹窗整体上移，避免输入框被键盘遮挡
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: _ProDetailSheet(
+          productData:
+              row.rawData != null ? Map<String, dynamic>.from(row.rawData!) : <String, dynamic>{},
+          initialPrice: double.tryParse(row.priceController.text) ?? 0,
+          initialQty: double.tryParse(row.qtyController.text) ?? 0,
+          autoFocusQty: autoFocusQty,
+        ),
+      ),
+    );
+    if (result != null && mounted) {
+      final qty =
+          MathUtils.formatDecimalNum(1, double.tryParse(result['qty']?.toString() ?? '') ?? 0);
+      final price =
+          MathUtils.formatDecimalNum(2, double.tryParse(result['price']?.toString() ?? '') ?? 0);
+      setState(() {
+        row.qtyController.text = MathUtils.formatDecimal(1, qty);
+        row.priceController.text = MathUtils.formatDecimal(2, price);
+        row.amt = MathUtils.formatDecimalNum(3, MathUtils.mul(qty, price));
+        row.amtController.text = MathUtils.formatDecimal(3, row.amt);
+        if (row.rawData != null) {
+          row.rawData!['unit'] = result['unit']?.toString() ?? '';
+          row.rawData!['size'] = result['size']?.toString() ?? '';
+          row.rawData!['unitonlyid'] = result['unitonlyid']?.toString() ?? '';
+          row.rawData!['sizeonlyid'] = result['sizeonlyid']?.toString() ?? '';
+          // 切换单位后同步商品名称：行数据与列表名称输入框
+          applyProductName(row.rawData, result, nameController: row.nameController);
+          row.rawData!['qty'] = qty;
+          row.rawData!['price'] = price;
+          row.rawData!['amt'] = row.amt;
+        }
+      });
+    }
   }
 
   /// 红外扫描框是否渲染（数量失焦后焦点恢复的判据，与扫描框渲染条件保持一致）
@@ -2928,10 +2985,14 @@ class _ProDetailSheet extends StatefulWidget {
     required this.productData,
     required this.initialPrice,
     required this.initialQty,
+    this.autoFocusQty = false,
   });
   final Map<String, dynamic> productData;
   final double initialPrice;
   final double initialQty;
+
+  /// 扫码弹窗模式：打开时自动聚焦数量输入框并全选文本（手动点行编辑时保持原行为）
+  final bool autoFocusQty;
 
   @override
   State<_ProDetailSheet> createState() => _ProDetailSheetState();
@@ -2940,6 +3001,9 @@ class _ProDetailSheet extends StatefulWidget {
 class _ProDetailSheetState extends State<_ProDetailSheet> {
   late TextEditingController _priceCtrl;
   late TextEditingController _qtyCtrl;
+
+  /// 数量焦点：扫码弹窗模式下手动请求焦点，保证 iOS/Android 均可靠唤起键盘
+  final FocusNode _qtyFocusNode = FocusNode();
 
   // 单位/规格状态（对齐 Vue proDetails.vue cgpriceflag 逻辑）
   late String _currentUnit;
@@ -2974,12 +3038,22 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     _currentSize = widget.productData['size']?.toString() ?? '';
     _unitonlyid = widget.productData['unitonlyid']?.toString() ?? '';
     _sizeonlyid = widget.productData['sizeonlyid']?.toString() ?? '';
+    // 扫码弹窗模式：延迟到弹窗入场动画（约250ms）结束后再请求焦点，
+    // 避免动画期间焦点被路由切换吞掉；聚焦后全选默认数量，便于直接覆盖输入
+    if (widget.autoFocusQty) {
+      Future.delayed(const Duration(milliseconds: 350), () {
+        if (!mounted) return;
+        _qtyFocusNode.requestFocus();
+        _qtyCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _qtyCtrl.text.length);
+      });
+    }
   }
 
   @override
   void dispose() {
     _priceCtrl.dispose();
     _qtyCtrl.dispose();
+    _qtyFocusNode.dispose();
     super.dispose();
   }
 
@@ -3028,7 +3102,8 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
             padding: const EdgeInsets.all(16),
             child: Column(
               children: [
-                _buildFormField(label: '数量', controller: _qtyCtrl, isDecimal: true),
+                _buildFormField(
+                    label: '数量', controller: _qtyCtrl, isDecimal: true, focusNode: _qtyFocusNode),
                 const Divider(height: 1, color: Color(0xFFF3F4F6)),
                 _buildFormField(label: '单价', controller: _priceCtrl, isDecimal: true),
                 const Divider(height: 1, color: Color(0xFFF3F4F6)),
@@ -3093,6 +3168,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     required String label,
     required TextEditingController controller,
     bool isDecimal = false,
+    FocusNode? focusNode,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -3107,6 +3183,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
           Expanded(
             child: TextField(
               controller: controller,
+              focusNode: focusNode,
               keyboardType: isDecimal
                   ? const TextInputType.numberWithOptions(decimal: true)
                   : const TextInputType.numberWithOptions(),

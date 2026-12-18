@@ -1070,7 +1070,8 @@ class _CgplanAddPageState extends State<CgplanAddPage> with LogPageMixin<CgplanA
   }
 
   // =================== 编辑商品明细 ===================
-  Future<void> _editDetail(int index) async {
+  /// [autoFocusQty] 扫码弹窗模式传 true：打开时自动聚焦数量输入框并全选文本
+  Future<void> _editDetail(int index, {bool autoFocusQty = false}) async {
     if (_isSelectMode) {
       _toggleIndex(index);
       return;
@@ -1095,6 +1096,7 @@ class _CgplanAddPageState extends State<CgplanAddPage> with LogPageMixin<CgplanA
           readOnly: _readOnly,
           priceReadOnly: true,
           showSup: _supflag,
+          autoFocusQty: autoFocusQty,
         ),
       ),
     );
@@ -2256,25 +2258,28 @@ class _CgplanAddPageState extends State<CgplanAddPage> with LogPageMixin<CgplanA
 
       setState(() {
         if (existing >= 0) {
-          final oldQty = double.tryParse(_items[existing].qtyController.text) ?? 0;
-          if (scaleInfo?.type == 'weight') {
-            _items[existing].qtyController.text =
-                MathUtils.formatDecimal(1, scaleInfo!.qty ?? oldQty + 1);
-          } else if (scaleInfo?.type == 'amount') {
-            final price = double.tryParse(_items[existing].priceController.text) ?? 0;
-            if (price > 0) {
+          // 弹窗手动输入模式：不自动累加，直接打开详情抽屉让用户确认数量
+          if (_scanSettings.scanQtyMode == 0) {
+            final oldQty = double.tryParse(_items[existing].qtyController.text) ?? 0;
+            if (scaleInfo?.type == 'weight') {
               _items[existing].qtyController.text =
-                  MathUtils.formatDecimal(1, (scaleInfo!.amount ?? 0) / price);
+                  MathUtils.formatDecimal(1, scaleInfo!.qty ?? oldQty + 1);
+            } else if (scaleInfo?.type == 'amount') {
+              final price = double.tryParse(_items[existing].priceController.text) ?? 0;
+              if (price > 0) {
+                _items[existing].qtyController.text =
+                    MathUtils.formatDecimal(1, (scaleInfo!.amount ?? 0) / price);
+              } else {
+                _items[existing].qtyController.text = MathUtils.formatDecimal(1, oldQty + 1);
+              }
             } else {
               _items[existing].qtyController.text = MathUtils.formatDecimal(1, oldQty + 1);
             }
-          } else {
-            _items[existing].qtyController.text = MathUtils.formatDecimal(1, oldQty + 1);
+            // 对齐 Vue writeData：数量变化后重算 amt
+            final price = double.tryParse(_items[existing].priceController.text) ?? 0;
+            _items[existing].amt = MathUtils.formatDecimalNum(
+                3, MathUtils.mul(double.tryParse(_items[existing].qtyController.text) ?? 0, price));
           }
-          // 对齐 Vue writeData：数量变化后重算 amt
-          final price = double.tryParse(_items[existing].priceController.text) ?? 0;
-          _items[existing].amt = MathUtils.formatDecimalNum(
-              3, MathUtils.mul(double.tryParse(_items[existing].qtyController.text) ?? 0, price));
         } else {
           double qty = 1;
           if (scaleInfo?.type == 'weight') {
@@ -2306,6 +2311,12 @@ class _CgplanAddPageState extends State<CgplanAddPage> with LogPageMixin<CgplanA
                 ..rawData = Map<String, dynamic>.from(prod));
         }
       });
+
+      // 弹窗手动输入模式：扫码后打开商品详情抽屉并自动聚焦数量输入框
+      if (_scanSettings.scanQtyMode == 1 && !_readOnly && !_isSelectMode) {
+        if (mounted) _editDetail(existing >= 0 ? existing : 0, autoFocusQty: true);
+        return;
+      }
 
       if (returnFocusNode != null && mounted) {
         returnFocusNode.requestFocus();
@@ -2720,12 +2731,16 @@ class _ProDetailSheet extends StatefulWidget {
     this.readOnly = false,
     this.priceReadOnly = false,
     this.showSup = false,
+    this.autoFocusQty = false,
   });
   final Map<String, dynamic> productData;
   final double initialPrice;
   final double initialQty;
   final int? bsid;
   final bool readOnly;
+
+  /// 扫码弹窗模式：打开时自动聚焦数量输入框并全选文本（手动点行编辑时保持原行为）
+  final bool autoFocusQty;
 
   /// 价格字段是否只读（对齐 Vue：采购计划 price 不可编辑）
   final bool priceReadOnly;
@@ -2740,6 +2755,9 @@ class _ProDetailSheet extends StatefulWidget {
 class _ProDetailSheetState extends State<_ProDetailSheet> {
   late TextEditingController _priceCtrl;
   late TextEditingController _qtyCtrl;
+
+  /// 数量焦点：扫码弹窗模式下手动请求焦点，保证 iOS/Android 均可靠唤起键盘
+  final FocusNode _qtyFocusNode = FocusNode();
 
   // 单位/规格状态（对齐 Vue proDetails.vue cgpriceflag 逻辑）
   late String _currentUnit;
@@ -2774,12 +2792,22 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     _currentSize = widget.productData['size']?.toString() ?? '';
     _unitonlyid = widget.productData['unitonlyid']?.toString() ?? '';
     _sizeonlyid = widget.productData['sizeonlyid']?.toString() ?? '';
+    // 扫码弹窗模式：延迟到弹窗入场动画（约250ms）结束后再请求焦点，
+    // 避免动画期间焦点被路由切换吞掉；聚焦后全选默认数量，便于直接覆盖输入
+    if (widget.autoFocusQty && !widget.readOnly) {
+      Future.delayed(const Duration(milliseconds: 350), () {
+        if (!mounted) return;
+        _qtyFocusNode.requestFocus();
+        _qtyCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _qtyCtrl.text.length);
+      });
+    }
   }
 
   @override
   void dispose() {
     _priceCtrl.dispose();
     _qtyCtrl.dispose();
+    _qtyFocusNode.dispose();
     super.dispose();
   }
 
@@ -2913,6 +2941,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                       controller: _qtyCtrl,
                       isDecimal: true,
                       readOnly: ro,
+                      focusNode: _qtyFocusNode,
                     ),
                     _buildDivider(),
                     // 小计金额
@@ -3037,6 +3066,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     TextInputType keyboardType = TextInputType.number,
     int maxLines = 1,
     bool readOnly = false,
+    FocusNode? focusNode,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -3052,6 +3082,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
           Expanded(
             child: TextField(
               controller: controller,
+              focusNode: focusNode,
               maxLines: maxLines,
               readOnly: readOnly,
               keyboardType:

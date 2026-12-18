@@ -1495,6 +1495,8 @@ class _ReturnDeliverEditPageState extends State<ReturnDeliverEditPage>
           counterid: _outcounterid ?? '',
           memorytype: _incountertype ?? '',
           priceEditable: _priceEditEnabled(),
+          // 扫码命中：打开即聚焦数量并全选，便于直接覆盖输入
+          autoFocusQty: true,
         ),
       ),
     ).then((result) {
@@ -2827,12 +2829,16 @@ class _ProDetailSheet extends StatefulWidget {
       this.bsid = '',
       this.counterid = '',
       this.memorytype = '',
-      this.priceEditable = false});
+      this.priceEditable = false,
+      this.autoFocusQty = false});
   final Map<String, dynamic> productData;
   final double initialQty, initialPrice, initialAmt;
   final String initialBatch, initialBirthdate, initialValiddate, initialRemark;
   final String insid, bsid, counterid, memorytype;
   final bool priceEditable;
+
+  /// 扫码弹窗模式：打开时自动聚焦数量输入框并全选文本（手动点行编辑时保持原行为）
+  final bool autoFocusQty;
   @override
   State<_ProDetailSheet> createState() => _ProDetailSheetState();
 }
@@ -2840,6 +2846,7 @@ class _ProDetailSheet extends StatefulWidget {
 class _ProDetailSheetState extends State<_ProDetailSheet> {
   late TextEditingController _qtyCtrl, _batchCtrl, _birthdateCtrl, _validdateCtrl, _remarkCtrl;
   late TextEditingController _priceCtrl;
+  final FocusNode _qtyFocusNode = FocusNode();
   double _amt = 0;
   double _price = 0;
   String _stockqty = '';
@@ -2872,6 +2879,14 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     _sizeonlyid = widget.productData['sizeonlyid']?.toString() ?? '';
     _syncAmts();
     _qtyCtrl.addListener(_onAmountChanged);
+    // 扫码弹窗模式：等入场动画结束后再请求焦点并全选，避免动画期间焦点被路由切换吞掉
+    if (widget.autoFocusQty) {
+      Future.delayed(const Duration(milliseconds: 350), () {
+        if (!mounted) return;
+        _qtyFocusNode.requestFocus();
+        _qtyCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _qtyCtrl.text.length);
+      });
+    }
   }
 
   @override
@@ -2882,6 +2897,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     _validdateCtrl.dispose();
     _remarkCtrl.dispose();
     _priceCtrl.dispose();
+    _qtyFocusNode.dispose();
     super.dispose();
   }
 
@@ -3285,6 +3301,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                 width: 72,
                 child: TextField(
                     controller: _qtyCtrl,
+                    focusNode: _qtyFocusNode,
                     textAlign: TextAlign.center,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))],

@@ -1453,8 +1453,8 @@ class _PfSaleEditPageState extends State<PfSaleEditPage> with LogPageMixin<PfSal
         Toast.show('扫描添加成功');
       }
     } else if (existingIndex >= 0 && mounted) {
-      // ── 弹窗手动输入模式：重复商品 → 打开详情弹窗编辑已有行（回显已有数据） ──
-      await _showProDetailDrawer(_items[existingIndex], existingIndex);
+      // ── 弹窗手动输入模式：重复商品 → 打开详情弹窗编辑已有行（回显已有数据，数量自动聚焦全选） ──
+      await _showProDetailDrawer(_items[existingIndex], existingIndex, autoFocusQty: true);
     } else if (mounted) {
       // ── 弹窗手动输入模式：新商品 → 先打开详情弹窗，确认后加入列表（默认值，数量1） ──
       // New row from scanning: validate temperature and fall back to the
@@ -1481,6 +1481,8 @@ class _PfSaleEditPageState extends State<PfSaleEditPage> with LogPageMixin<PfSal
             initialValiddate: prod['validdate']?.toString() ?? '',
             bsid: _storeid,
             counterid: _rowCounterId(prod),
+            // 扫码命中：打开即聚焦数量并全选
+            autoFocusQty: true,
           ),
         ),
       );
@@ -1611,7 +1613,8 @@ class _PfSaleEditPageState extends State<PfSaleEditPage> with LogPageMixin<PfSal
     });
   }
 
-  Future<void> _showProDetailDrawer(_PFSaleDetailRow row, int index) async {
+  Future<void> _showProDetailDrawer(_PFSaleDetailRow row, int index,
+      {bool autoFocusQty = false}) async {
     final raw = row.rawData ?? {};
     final result = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
@@ -1635,6 +1638,7 @@ class _PfSaleEditPageState extends State<PfSaleEditPage> with LogPageMixin<PfSal
           initialValiddate: row.validdate,
           bsid: _storeid,
           counterid: _rowCounterId(raw),
+          autoFocusQty: autoFocusQty,
         ),
       ),
     );
@@ -3319,8 +3323,7 @@ class _PFSaleDetailItemState extends State<_PFSaleDetailItem> {
                                         : const Color(0xFF006EFF)),
                               ),
                               if (!widget.readOnly)
-                                const Icon(Icons.chevron_right,
-                                    size: 14, color: Color(0xFF9CA3AF)),
+                                const Icon(Icons.chevron_right, size: 14, color: Color(0xFF9CA3AF)),
                             ],
                           ),
                         ),
@@ -3505,6 +3508,7 @@ class _ProDetailSheet extends StatefulWidget {
     this.initialValiddate = '',
     this.bsid,
     this.counterid,
+    this.autoFocusQty = false,
   });
   final Map<String, dynamic> productData;
   final double initialPrice;
@@ -3519,6 +3523,9 @@ class _ProDetailSheet extends StatefulWidget {
   final int? bsid;
   final String? counterid;
 
+  /// 打开弹窗后是否自动聚焦数量输入框（仅扫码触发的场景为 true）
+  final bool autoFocusQty;
+
   @override
   State<_ProDetailSheet> createState() => _ProDetailSheetState();
 }
@@ -3532,6 +3539,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
   late TextEditingController _batchCtrl;
   late TextEditingController _birthdateCtrl;
   late TextEditingController _validdateCtrl;
+  final FocusNode _qtyFocusNode = FocusNode();
 
   @override
   void initState() {
@@ -3548,6 +3556,14 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     _batchCtrl = TextEditingController(text: widget.initialBatch);
     _birthdateCtrl = TextEditingController(text: _formatBatchDate(widget.initialBirthdate));
     _validdateCtrl = TextEditingController(text: _formatBatchDate(widget.initialValiddate));
+    // 扫码弹窗模式：等入场动画结束后再请求焦点并全选，避免动画期间焦点被路由切换吞掉
+    if (widget.autoFocusQty && !widget.readOnly) {
+      Future.delayed(const Duration(milliseconds: 350), () {
+        if (!mounted) return;
+        _qtyFocusNode.requestFocus();
+        _qtyCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _qtyCtrl.text.length);
+      });
+    }
   }
 
   @override
@@ -3559,6 +3575,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     _batchCtrl.dispose();
     _birthdateCtrl.dispose();
     _validdateCtrl.dispose();
+    _qtyFocusNode.dispose();
     super.dispose();
   }
 
@@ -3692,6 +3709,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                     _buildFormField(
                         label: '数量',
                         controller: _qtyCtrl,
+                        focusNode: _qtyFocusNode,
                         isDecimal: true,
                         readOnly: widget.readOnly,
                         onChanged: (_) => setState(() {})),
@@ -3979,6 +3997,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
   Widget _buildFormField({
     required String label,
     required TextEditingController controller,
+    FocusNode? focusNode,
     bool isDecimal = false,
     bool readOnly = false,
     TextInputType keyboardType = TextInputType.number,
@@ -3999,6 +4018,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
           Expanded(
             child: TextField(
               controller: controller,
+              focusNode: focusNode,
               maxLines: maxLines,
               readOnly: readOnly,
               enabled: !readOnly,

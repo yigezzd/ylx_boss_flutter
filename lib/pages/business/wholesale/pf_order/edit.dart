@@ -1224,8 +1224,8 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
         Toast.show('扫描添加成功');
       }
     } else if (existingIndex >= 0 && mounted) {
-      // ── 弹窗手动输入模式：重复商品 → 打开详情弹窗编辑已有行（回显已有数据） ──
-      await _showProDetailDrawer(_items[existingIndex], existingIndex);
+      // ── 弹窗手动输入模式：重复商品 → 打开详情弹窗编辑已有行（回显已有数据，数量自动聚焦全选） ──
+      await _showProDetailDrawer(_items[existingIndex], existingIndex, autoFocusQty: true);
     } else if (mounted) {
       // ── 弹窗手动输入模式：新商品 → 先打开详情弹窗，确认后加入列表（默认值，数量1） ──
       final result2 = await showModalBottomSheet<Map<String, dynamic>>(
@@ -1244,6 +1244,8 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
             initialGiftQty: giftQty,
             initialRemark: prod['remark']?.toString() ?? '',
             onSelectUnitSize: (type) => _showExtendOptions(type, prod),
+            // 扫码命中：打开即聚焦数量并全选
+            autoFocusQty: true,
           ),
         ),
       );
@@ -1565,7 +1567,8 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
     return selected;
   }
 
-  Future<void> _showProDetailDrawer(_PFDetailRow row, int index) async {
+  Future<void> _showProDetailDrawer(_PFDetailRow row, int index,
+      {bool autoFocusQty = false}) async {
     final raw = row.rawData ?? {};
     final result = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
@@ -1584,6 +1587,7 @@ class _PfOrderEditPageState extends State<PfOrderEditPage> with LogPageMixin<PfO
           initialRemark: raw['remark']?.toString() ?? '',
           readOnly: _readOnly,
           onSelectUnitSize: (type) => _showExtendOptions(type, raw),
+          autoFocusQty: autoFocusQty,
         ),
       ),
     );
@@ -2985,8 +2989,7 @@ class _PFDetailItemState extends State<_PFDetailItem> {
                                         : const Color(0xFF006EFF)),
                               ),
                               if (!widget.readOnly)
-                                const Icon(Icons.chevron_right,
-                                    size: 14, color: Color(0xFF9CA3AF)),
+                                const Icon(Icons.chevron_right, size: 14, color: Color(0xFF9CA3AF)),
                             ],
                           ),
                         ),
@@ -3166,6 +3169,7 @@ class _ProDetailSheet extends StatefulWidget {
     required this.initialRemark,
     this.readOnly = false,
     this.onSelectUnitSize,
+    this.autoFocusQty = false,
   });
   final Map<String, dynamic> productData;
   final double initialPrice;
@@ -3174,6 +3178,9 @@ class _ProDetailSheet extends StatefulWidget {
   final String initialRemark;
   final bool readOnly;
   final Future<Map<String, dynamic>?> Function(String type)? onSelectUnitSize;
+
+  /// 扫码弹窗模式：打开时自动聚焦数量输入框并全选文本（手动点行编辑时保持原行为）
+  final bool autoFocusQty;
 
   @override
   State<_ProDetailSheet> createState() => _ProDetailSheetState();
@@ -3185,6 +3192,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
   late TextEditingController _qtyCtrl;
   late TextEditingController _giftCtrl;
   late TextEditingController _remarkCtrl;
+  final FocusNode _qtyFocusNode = FocusNode();
 
   @override
   void initState() {
@@ -3198,6 +3206,14 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     );
     _giftCtrl = TextEditingController(text: widget.initialGiftQty.toStringAsFixed(0));
     _remarkCtrl = TextEditingController(text: widget.initialRemark);
+    // 扫码弹窗模式：等入场动画结束后再请求焦点并全选，避免动画期间焦点被路由切换吞掉
+    if (widget.autoFocusQty && !widget.readOnly) {
+      Future.delayed(const Duration(milliseconds: 350), () {
+        if (!mounted) return;
+        _qtyFocusNode.requestFocus();
+        _qtyCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _qtyCtrl.text.length);
+      });
+    }
   }
 
   @override
@@ -3206,6 +3222,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     _qtyCtrl.dispose();
     _giftCtrl.dispose();
     _remarkCtrl.dispose();
+    _qtyFocusNode.dispose();
     super.dispose();
   }
 
@@ -3339,6 +3356,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                     _buildFormField(
                         label: '数量',
                         controller: _qtyCtrl,
+                        focusNode: _qtyFocusNode,
                         isDecimal: true,
                         readOnly: widget.readOnly,
                         onChanged: (_) => setState(() {})),
@@ -3620,6 +3638,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     TextInputType keyboardType = TextInputType.number,
     int maxLines = 1,
     ValueChanged<String>? onChanged,
+    FocusNode? focusNode,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -3635,6 +3654,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
           Expanded(
             child: TextField(
               controller: controller,
+              focusNode: focusNode,
               maxLines: maxLines,
               readOnly: readOnly,
               enabled: !readOnly,

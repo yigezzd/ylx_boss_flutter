@@ -996,8 +996,8 @@ class _InventoryMovewarehouseAddPageState extends State<InventoryMovewarehouseAd
         } else {
           // ── 弹窗手动输入模式 ──
           if (existingIndex >= 0) {
-            // 已存在相同商品 → 打开详情弹窗编辑已有行
-            _showProductDetail(_detailList[existingIndex], existingIndex);
+            // 已存在相同商品 → 打开详情弹窗编辑已有行（扫码命中：数量自动聚焦全选）
+            _showProductDetail(_detailList[existingIndex], existingIndex, autoFocusQty: true);
           } else {
             // 不存在相同商品 → 先新增一行，再打开详情弹窗
             final costprice = prod['costprice']?.toString() ?? '0';
@@ -1041,7 +1041,7 @@ class _InventoryMovewarehouseAddPageState extends State<InventoryMovewarehouseAd
             setState(() {
               _detailList.insert(0, newItem);
             });
-            _showProductDetail(_detailList[0], 0);
+            _showProductDetail(_detailList[0], 0, autoFocusQty: true);
           }
         }
         _focusAfterScan(returnFocusNode);
@@ -1790,7 +1790,7 @@ class _InventoryMovewarehouseAddPageState extends State<InventoryMovewarehouseAd
     });
   }
 
-  void _showProductDetail(Map<String, dynamic> item, int index) {
+  void _showProductDetail(Map<String, dynamic> item, int index, {bool autoFocusQty = false}) {
     final disabled = _isSigned;
     final name = item['productname']?.toString() ?? item['name']?.toString() ?? '';
     var unit = item['unit']?.toString() ?? '';
@@ -2362,6 +2362,13 @@ class _InventoryMovewarehouseAddPageState extends State<InventoryMovewarehouseAd
         ),
       ),
     );
+    // 扫码弹窗模式：等入场动画结束后聚焦数量输入框（聚焦监听已自带全选）
+    if (autoFocusQty && !disabled) {
+      Future.delayed(const Duration(milliseconds: 350), () {
+        if (!mounted) return;
+        qtyFocus.requestFocus();
+      });
+    }
   }
 
   static Widget _buildDetailFormField({

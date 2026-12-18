@@ -59,7 +59,6 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
   String? _counterid;
   String? _countername;
   int _checktype = 2;
-  String _stypename = ''; // Type display value: location prefix for checktype=5
   List<Map<String, dynamic>> _typeList = [];
   List<Map<String, dynamic>> _detailList = [];
 
@@ -207,7 +206,6 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
           _counterid = data['counterid']?.toString();
           _countername = data['countername']?.toString();
           _checktype = int.tryParse(data['checktype']?.toString() ?? '') ?? 2;
-          _stypename = data['stypename']?.toString() ?? '';
           final typeArr = data['stockPlanItemtypeResp'] as List? ?? [];
           _typeList = typeArr.cast<Map<String, dynamic>>();
           final detailArr = data['detaillist'] as List? ?? [];
@@ -244,8 +242,6 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
         return '盘点供应商';
       case 4:
         return '盘点品牌';
-      case 5:
-        return '货位号前缀';
       default:
         return '';
     }
@@ -253,8 +249,6 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
 
   String _filterTypeNames() {
     if (_checktype == 1) return '全场盘点';
-    // Location inventory: show the plan location prefix (align lxAss/zmProMax)
-    if (_checktype == 5) return _stypename;
     if (_typeList.isEmpty) return '全部分类';
     return _typeList.map((e) => e['stypename']?.toString() ?? '').join('|');
   }
@@ -302,7 +296,6 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
       _bsid,
       _counterid,
       _checktype,
-      _stypename,
       _remarkCtrl.text,
       jsonEncode(_fileLists),
       _typeList.map((e) => e['stypename']?.toString() ?? '').join(','),
@@ -402,10 +395,7 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
       'signflag': 0,
       'remark': _remarkCtrl.text.trim(),
       'fileLists': _fileLists,
-      // Location inventory keeps the plan prefix instead of joining type details
-      'stypename': _checktype == 5
-          ? _stypename
-          : _typeList.map((e) => e['stypename']?.toString() ?? '').join(','),
+      'stypename': _typeList.map((e) => e['stypename']?.toString() ?? '').join(','),
       'billallqty': MathUtils.formatDecimal(1, billallqty),
       'billallamt': MathUtils.formatDecimal(3, billallamt),
       'detaillist': _detailList,
@@ -481,15 +471,13 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
   /// Sign toast text aligned with lxAss signFn: with a multi-level approval
   /// flow the server retmsg wins; the fallback distinguishes reject/withdraw.
   String _signToastText(Map<String, dynamic> result, {int? reviewsignflag}) {
-    final bool isOpenLevel =
-        _reviewFlowUsers.isNotEmpty || _reviewBillFlows.isNotEmpty;
+    final bool isOpenLevel = _reviewFlowUsers.isNotEmpty || _reviewBillFlows.isNotEmpty;
     if (!isOpenLevel) {
       return '审核成功';
     }
-    final int rsf = reviewsignflag ??
-        (int.tryParse(_billData?['reviewsignflag']?.toString() ?? '') ?? 1);
-    final String fallback =
-        '${rsf == 0 ? '驳回' : rsf == 2 ? '撤回' : '审核'}成功';
+    final int rsf =
+        reviewsignflag ?? (int.tryParse(_billData?['reviewsignflag']?.toString() ?? '') ?? 1);
+    final String fallback = '${rsf == 0 ? '驳回' : rsf == 2 ? '撤回' : '审核'}成功';
     final String retmsg = result['retmsg']?.toString() ?? '';
     return retmsg.isNotEmpty ? retmsg : fallback;
   }
@@ -512,10 +500,7 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
       'reviewremark': _billData?['reviewremark']?.toString() ?? '',
       'remark': _remarkCtrl.text.trim(),
       'fileLists': _fileLists,
-      // Location inventory keeps the plan prefix instead of joining type details
-      'stypename': _checktype == 5
-          ? _stypename
-          : _typeList.map((e) => e['stypename']?.toString() ?? '').join(','),
+      'stypename': _typeList.map((e) => e['stypename']?.toString() ?? '').join(','),
       'detaillist': _detailList,
     };
     // reviewsignflag: 2=撤回保持不变，0=驳回保持不变，其余设为1（通过）
@@ -640,10 +625,7 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
         'signflag': _billData?['signflag'] ?? 0,
         'remark': _remarkCtrl.text.trim(),
         'fileLists': _fileLists,
-        // Location inventory keeps the plan prefix instead of joining type details
-        'stypename': _checktype == 5
-            ? _stypename
-            : _typeList.map((e) => e['stypename']?.toString() ?? '').join(','),
+        'stypename': _typeList.map((e) => e['stypename']?.toString() ?? '').join(','),
         'detaillist': _detailList,
       };
       request(HttpApi.stockprecheckResign, resignParams).then((result) {
@@ -813,10 +795,7 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
       'signflag': 1,
       'remark': _remarkCtrl.text.trim(),
       'fileLists': _fileLists,
-      // Location inventory keeps the plan prefix instead of joining type details
-      'stypename': _checktype == 5
-          ? _stypename
-          : _typeList.map((e) => e['stypename']?.toString() ?? '').join(','),
+      'stypename': _typeList.map((e) => e['stypename']?.toString() ?? '').join(','),
       'detaillist': _detailList,
     };
     request(HttpApi.stockprecheckSign, params).then((result) {
@@ -843,8 +822,7 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
           planid: _planid,
           checktype: _checktype,
           billtypeflag: 'ypd',
-          // 货位号盘点（checktype==5）计划无分类明细，对齐 lxAss treeArr 置空：选品页左侧回退展示完整商品分类树
-          planCategories: _checktype != 5 && _typeList.isNotEmpty ? _typeList : null,
+          planCategories: _typeList.isNotEmpty ? _typeList : null,
           initialKeyword: keyword,
         ),
       ),
@@ -973,7 +951,7 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
 
   /// 商品详情弹窗（对齐采购入库详情抽屉样式 + boss 项目 proDetails 编辑行为）
   /// 新增/修改时可编辑预盘数量和批次；已审核时为只读
-  void _showProductDetail(Map<String, dynamic> item, int index) {
+  void _showProductDetail(Map<String, dynamic> item, int index, {bool autoFocusQty = false}) {
     final disabled = _isSigned;
     final name = item['productname']?.toString() ?? item['name']?.toString() ?? '';
     // 单位/规格（可在弹窗内切换，确认后才写回明细行，取消不生效）
@@ -983,9 +961,9 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
     var editUnit = draft['unit']?.toString() ?? '';
     var editSize = draft['size']?.toString() ?? '';
     var barcode = draft['barcode']?.toString() ?? draft['selfbarcode']?.toString() ?? '';
-    var saleprice = double.tryParse(
-            draft['saleprice']?.toString() ?? draft['sellprice']?.toString() ?? '') ??
-        0;
+    var saleprice =
+        double.tryParse(draft['saleprice']?.toString() ?? draft['sellprice']?.toString() ?? '') ??
+            0;
     var costprice = double.tryParse(draft['costprice']?.toString() ?? '') ?? 0;
     // 现库存展示口径：不管理批次取商品总库存 allstockqty，否则取批次库存 stockqty
     var stockqty = _stockQtyOf(draft);
@@ -1186,10 +1164,12 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
                                   editSize = draft['size']?.toString() ?? editSize;
                                   barcode = draft['barcode']?.toString() ?? barcode;
                                   shelves = draft['shelves']?.toString() ?? shelves;
-                                  saleprice = double.tryParse(draft['saleprice']?.toString() ?? '') ??
-                                      saleprice;
-                                  costprice = double.tryParse(draft['costprice']?.toString() ?? '') ??
-                                      costprice;
+                                  saleprice =
+                                      double.tryParse(draft['saleprice']?.toString() ?? '') ??
+                                          saleprice;
+                                  costprice =
+                                      double.tryParse(draft['costprice']?.toString() ?? '') ??
+                                          costprice;
                                   stockqty = _stockQtyOf(draft);
                                 });
                               },
@@ -1222,10 +1202,12 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
                                 setDialogState(() {
                                   editSize = draft['size']?.toString() ?? editSize;
                                   barcode = draft['barcode']?.toString() ?? barcode;
-                                  saleprice = double.tryParse(draft['saleprice']?.toString() ?? '') ??
-                                      saleprice;
-                                  costprice = double.tryParse(draft['costprice']?.toString() ?? '') ??
-                                      costprice;
+                                  saleprice =
+                                      double.tryParse(draft['saleprice']?.toString() ?? '') ??
+                                          saleprice;
+                                  costprice =
+                                      double.tryParse(draft['costprice']?.toString() ?? '') ??
+                                          costprice;
                                   stockqty = _stockQtyOf(draft);
                                 });
                               },
@@ -1466,6 +1448,13 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
         ),
       ),
     );
+    // 扫码弹窗模式：等入场动画结束后聚焦预盘数量（聚焦监听已自带全选）
+    if (autoFocusQty && !disabled) {
+      Future.delayed(const Duration(milliseconds: 350), () {
+        if (!mounted) return;
+        precheckqtyFocus.requestFocus();
+      });
+    }
   }
 
   /// 表单输入行（对齐采购入库 _buildFormField）
@@ -1758,7 +1747,6 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
     return '${v.year}-${v.month.toString().padLeft(2, '0')}-${v.day.toString().padLeft(2, '0')}';
   }
 
-
   void _toggleIndex(int index) {
     setState(() {
       if (_selectedIndices.contains(index)) {
@@ -1976,9 +1964,9 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
 
         // 根据扫码设置决定后续行为
         if (_scanSettings.scanQtyMode == 1) {
-          // 弹窗手动输入模式：打开商品详情抽屉
+          // 弹窗手动输入模式：打开商品详情抽屉（扫码命中：数量自动聚焦全选）
           if (targetIndex != null && targetItem != null) {
-            _showProductDetail(targetItem, targetIndex);
+            _showProductDetail(targetItem, targetIndex, autoFocusQty: true);
           }
         } else {
           // 默认累加1模式：焦点处理
@@ -2514,7 +2502,6 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
         _counterid = result['counterid']?.toString();
         _countername = result['countername']?.toString();
         _checktype = int.tryParse(result['checktype']?.toString() ?? '') ?? 2;
-        _stypename = result['stypename']?.toString() ?? '';
         final typeArr = result['stockPlanItemtypeResp'] as List? ?? [];
         _typeList = typeArr.cast<Map<String, dynamic>>();
       });
@@ -2943,18 +2930,16 @@ class _InventoryPrecheckAddPageState extends State<InventoryPrecheckAddPage>
                     children: [
                       Row(children: [
                         Expanded(
-                            child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                              // 明细序号：蓝色圆形数字徽标（对齐 lxAss .row-index，删除模式不显示）
-                              if (!_isSelectMode) RowIndexBadge(index: idx + 1),
-                              Expanded(
-                                  child: Text(unit.isNotEmpty ? '$name（$unit）' : name,
-                                      style: const TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                          color: Color(0xFF111827)))),
-                            ])),
+                            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          // 明细序号：蓝色圆形数字徽标（对齐 lxAss .row-index，删除模式不显示）
+                          if (!_isSelectMode) RowIndexBadge(index: idx),
+                          Expanded(
+                              child: Text(unit.isNotEmpty ? '$name（$unit）' : name,
+                                  style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF111827)))),
+                        ])),
                         if (!disabled && showMultBatchLink)
                           GestureDetector(
                               onTap: () => _selectMultBatch(item),

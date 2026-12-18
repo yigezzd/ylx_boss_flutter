@@ -1659,6 +1659,8 @@ class _PurchaseCgthAddPageState extends State<PurchaseCgthAddPage>
           initialRemark: row.remarkController.text,
           bsid: _storeid,
           counterid: _counterid,
+          // 扫码弹窗模式：自动聚焦数量输入框并全选，便于直接覆盖输入
+          autoFocusQty: true,
         ),
       ),
     );
@@ -3578,6 +3580,7 @@ class _ProDetailSheet extends StatefulWidget {
     this.bsid,
     this.counterid,
     this.readOnly = false,
+    this.autoFocusQty = false,
   });
   final Map<String, dynamic> productData;
   final double initialPrice;
@@ -3590,6 +3593,9 @@ class _ProDetailSheet extends StatefulWidget {
   final int? bsid;
   final String? counterid;
   final bool readOnly;
+
+  /// 扫码弹窗模式：打开时自动聚焦数量输入框并全选文本（手动点行编辑时保持原行为）
+  final bool autoFocusQty;
 
   @override
   State<_ProDetailSheet> createState() => _ProDetailSheetState();
@@ -3604,6 +3610,9 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
   late TextEditingController _birthdateCtrl;
   late TextEditingController _validdateCtrl;
   late TextEditingController _remarkCtrl;
+
+  /// 数量焦点：扫码弹窗模式下手动请求焦点，保证 iOS/Android 均可靠唤起键盘
+  final FocusNode _qtyFocusNode = FocusNode();
 
   // 仅在确认选择批次后回传库存；取消或未选择批次时保留原行库存。
   double? _batchStockqty;
@@ -3675,6 +3684,15 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
 
     _qtyCtrl.addListener(_syncJsQty);
     _jsQtyCtrl.addListener(_syncQtyFromJs);
+    // 扫码弹窗模式：延迟到弹窗入场动画（约250ms）结束后再请求焦点，
+    // 避免动画期间焦点被路由切换吞掉；聚焦后全选默认数量，便于直接覆盖输入
+    if (widget.autoFocusQty && !widget.readOnly) {
+      Future.delayed(const Duration(milliseconds: 350), () {
+        if (!mounted) return;
+        _qtyFocusNode.requestFocus();
+        _qtyCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _qtyCtrl.text.length);
+      });
+    }
   }
 
   void _syncJsQty() {
@@ -3705,6 +3723,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     _birthdateCtrl.dispose();
     _validdateCtrl.dispose();
     _remarkCtrl.dispose();
+    _qtyFocusNode.dispose();
     super.dispose();
   }
 
@@ -4017,7 +4036,11 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                         label: '采购进价', controller: _priceCtrl, isDecimal: true, readOnly: ro),
                     _buildDivider(),
                     _buildFormField(
-                        label: '数量', controller: _qtyCtrl, isDecimal: true, readOnly: ro),
+                        label: '数量',
+                        controller: _qtyCtrl,
+                        isDecimal: true,
+                        readOnly: ro,
+                        focusNode: _qtyFocusNode),
                     _buildDivider(),
                     _buildFormField(
                         label: '件数', controller: _jsQtyCtrl, isDecimal: true, readOnly: ro),
@@ -4173,6 +4196,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     TextInputType keyboardType = TextInputType.number,
     int maxLines = 1,
     bool readOnly = false,
+    FocusNode? focusNode,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -4188,6 +4212,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
           Expanded(
             child: TextField(
               controller: controller,
+              focusNode: focusNode,
               maxLines: maxLines,
               readOnly: readOnly,
               keyboardType:

@@ -1322,9 +1322,9 @@ class _PurchaseCgorderAddPageState extends State<PurchaseCgorderAddPage>
 
         // 根据扫码设置决定后续行为
         if (_scanSettings.scanQtyMode == 1) {
-          // 弹窗手动输入模式：打开商品详情抽屉
+          // 弹窗手动输入模式：打开商品详情抽屉（自动聚焦数量便于直接覆盖输入）
           if (targetIndex != null) {
-            _editDetail(targetIndex);
+            _editDetail(targetIndex, autoFocusQty: true);
           }
         } else {
           // 默认累加模式：焦点处理
@@ -1795,7 +1795,8 @@ class _PurchaseCgorderAddPageState extends State<PurchaseCgorderAddPage>
   }
 
   // =================== 商品详情抽屉 ===================
-  Future<void> _editDetail(int index) async {
+  /// [autoFocusQty] 扫码弹窗模式传 true：打开时自动聚焦数量输入框并全选文本
+  Future<void> _editDetail(int index, {bool autoFocusQty = false}) async {
     if (_isSelectMode) {
       _toggleIndex(index);
       return;
@@ -1822,6 +1823,7 @@ class _PurchaseCgorderAddPageState extends State<PurchaseCgorderAddPage>
           initialRemark: row.remarkController.text,
           bsid: _storeid,
           readOnly: _readOnly,
+          autoFocusQty: autoFocusQty,
         ),
       ),
     );
@@ -3315,6 +3317,7 @@ class _ProDetailSheet extends StatefulWidget {
     required this.initialRemark,
     this.bsid,
     this.readOnly = false,
+    this.autoFocusQty = false,
   });
   final Map<String, dynamic> productData;
   final double initialPrice;
@@ -3330,6 +3333,9 @@ class _ProDetailSheet extends StatefulWidget {
   final int? bsid;
   final bool readOnly;
 
+  /// 扫码弹窗模式：打开时自动聚焦数量输入框并全选文本（手动点行编辑时保持原行为）
+  final bool autoFocusQty;
+
   @override
   State<_ProDetailSheet> createState() => _ProDetailSheetState();
 }
@@ -3342,6 +3348,9 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
   late TextEditingController _amtCtrl;
   late TextEditingController _remarkCtrl;
   late final FocusNode _amtFocusNode;
+
+  /// 数量焦点：扫码弹窗模式下手动请求焦点，保证 iOS/Android 均可靠唤起键盘
+  final FocusNode _qtyFocusNode = FocusNode();
 
   /// 小计金额是否被用户手动修改（对齐 Vue writeData 的 _amtManual）
   bool _amtManual = false;
@@ -3405,6 +3414,15 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     // 金额输入 → 标记手动修改；失焦 → 归一化 + 反算数量（对齐 Vue writeData key==amt）
     _amtCtrl.addListener(_onAmtChanged);
     _amtFocusNode.addListener(_onAmtBlur);
+    // 扫码弹窗模式：延迟到弹窗入场动画（约250ms）结束后再请求焦点，
+    // 避免动画期间焦点被路由切换吞掉；聚焦后全选默认数量，便于直接覆盖输入
+    if (widget.autoFocusQty && !widget.readOnly) {
+      Future.delayed(const Duration(milliseconds: 350), () {
+        if (!mounted) return;
+        _qtyFocusNode.requestFocus();
+        _qtyCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _qtyCtrl.text.length);
+      });
+    }
   }
 
   // ─── 金额联动（对齐 Vue edit.vue writeData）─────────────
@@ -3491,6 +3509,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     _jsQtyCtrl.dispose();
     _amtCtrl.dispose();
     _amtFocusNode.dispose();
+    _qtyFocusNode.dispose();
     _remarkCtrl.dispose();
     super.dispose();
   }
@@ -3619,6 +3638,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                       controller: _qtyCtrl,
                       isDecimal: true,
                       readOnly: ro,
+                      focusNode: _qtyFocusNode,
                     ),
                     _buildDivider(),
                     _buildFormField(
@@ -3781,6 +3801,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     TextInputType keyboardType = TextInputType.number,
     int maxLines = 1,
     bool readOnly = false,
+    FocusNode? focusNode,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -3796,6 +3817,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
           Expanded(
             child: TextField(
               controller: controller,
+              focusNode: focusNode,
               maxLines: maxLines,
               readOnly: readOnly,
               keyboardType:

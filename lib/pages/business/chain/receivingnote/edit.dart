@@ -1062,6 +1062,8 @@ class _ReceivingnoteEditPageState extends State<ReceivingnoteEditPage>
           initialRemark: data['remark']?.toString() ?? '',
           insid: _insid ?? '',
           bsid: _outsid ?? '',
+          // 扫码命中：打开即聚焦数量并全选，便于直接覆盖输入
+          autoFocusQty: true,
         ),
       ),
     ).then((result) {
@@ -2315,17 +2317,22 @@ class _ProDetailSheet extends StatefulWidget {
       required this.initialRemark,
       this.insid = '',
       this.bsid = '',
-      this.counterid = ''});
+      this.counterid = '',
+      this.autoFocusQty = false});
   final Map<String, dynamic> productData;
   final double initialQty, initialPrice, initialAmt;
   final String initialBatch, initialBirthdate, initialValiddate, initialRemark;
   final String insid, bsid, counterid;
+
+  /// 扫码弹窗模式：打开时自动聚焦数量输入框并全选文本（手动点行编辑时保持原行为）
+  final bool autoFocusQty;
   @override
   State<_ProDetailSheet> createState() => _ProDetailSheetState();
 }
 
 class _ProDetailSheetState extends State<_ProDetailSheet> {
   late TextEditingController _qtyCtrl, _batchCtrl, _birthdateCtrl, _validdateCtrl, _remarkCtrl;
+  final FocusNode _qtyFocusNode = FocusNode();
   double _price = 0;
   double _amt = 0;
   String _outstockqty = '';
@@ -2355,6 +2362,14 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     _sizeonlyid = widget.productData['sizeonlyid']?.toString() ?? '';
     _syncAmts();
     _qtyCtrl.addListener(_onAmountChanged);
+    // 扫码弹窗模式：等入场动画结束后再请求焦点并全选，避免动画期间焦点被路由切换吞掉
+    if (widget.autoFocusQty) {
+      Future.delayed(const Duration(milliseconds: 350), () {
+        if (!mounted) return;
+        _qtyFocusNode.requestFocus();
+        _qtyCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _qtyCtrl.text.length);
+      });
+    }
   }
 
   @override
@@ -2364,6 +2379,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     _birthdateCtrl.dispose();
     _validdateCtrl.dispose();
     _remarkCtrl.dispose();
+    _qtyFocusNode.dispose();
     super.dispose();
   }
 
@@ -2739,6 +2755,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                 width: 72,
                 child: TextField(
                     controller: _qtyCtrl,
+                    focusNode: _qtyFocusNode,
                     textAlign: TextAlign.center,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))],

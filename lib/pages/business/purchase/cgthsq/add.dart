@@ -1669,18 +1669,21 @@ class _CgthsqAddPageState extends State<CgthsqAddPage> {
           (r.rawData?['sizeonlyid']?.toString() ?? '') == sizeonlyid);
       setState(() {
         if (ei >= 0) {
-          final oq = double.tryParse(_items[ei].qtyController.text) ?? 0;
-          if (si?.type == 'weight') {
-            _items[ei].qtyController.text = MathUtils.formatDecimal(1, si!.qty ?? oq + 1);
-          } else if (si?.type == 'amount') {
-            final p = double.tryParse(_items[ei].priceController.text) ?? 0;
-            _items[ei].qtyController.text = p > 0
-                ? MathUtils.formatDecimal(1, (si!.amount ?? 0) / p)
-                : MathUtils.formatDecimal(1, oq + 1);
-          } else {
-            _items[ei].qtyController.text = MathUtils.formatDecimal(1, oq + 1);
+          // 弹窗手动输入模式：不自动累加，直接打开详情抽屉让用户确认数量
+          if (_scanSettings.scanQtyMode == 0) {
+            final oq = double.tryParse(_items[ei].qtyController.text) ?? 0;
+            if (si?.type == 'weight') {
+              _items[ei].qtyController.text = MathUtils.formatDecimal(1, si!.qty ?? oq + 1);
+            } else if (si?.type == 'amount') {
+              final p = double.tryParse(_items[ei].priceController.text) ?? 0;
+              _items[ei].qtyController.text = p > 0
+                  ? MathUtils.formatDecimal(1, (si!.amount ?? 0) / p)
+                  : MathUtils.formatDecimal(1, oq + 1);
+            } else {
+              _items[ei].qtyController.text = MathUtils.formatDecimal(1, oq + 1);
+            }
+            _recalcRow(_items[ei]);
           }
-          _recalcRow(_items[ei]);
         } else {
           double qty = 1;
           if (si?.type == 'weight') {
@@ -1710,10 +1713,56 @@ class _CgthsqAddPageState extends State<CgthsqAddPage> {
           _items.insert(0, row);
         }
       });
+      // 弹窗手动输入模式：扫码后打开商品详情抽屉并自动聚焦数量输入框
+      if (_scanSettings.scanQtyMode == 1 && !_readOnly && !_isSelectMode) {
+        if (mounted) _editDetail(ei >= 0 ? ei : 0, autoFocusQty: true);
+        return;
+      }
       if (returnFocusNode != null && mounted) returnFocusNode.requestFocus();
     }).catchError((_) {
       if (mounted) Toast.show('查询商品失败');
     });
+  }
+
+  /// 商品详情抽屉（扫码弹窗模式打开时自动聚焦数量输入框并全选文本）
+  Future<void> _editDetail(int index, {bool autoFocusQty = false}) async {
+    if (_isSelectMode) return;
+    final row = _items[index];
+    if ((row.prodid ?? '').isEmpty) return;
+    final result = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => AnimatedPadding(
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+        // 键盘弹起时弹窗整体上移，避免输入框被键盘遮挡
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: _ProDetailSheet(
+          productData:
+              row.rawData != null ? Map<String, dynamic>.from(row.rawData!) : <String, dynamic>{},
+          initialPrice: double.tryParse(row.priceController.text) ?? 0,
+          initialQty: double.tryParse(row.qtyController.text) ?? 0,
+          autoFocusQty: autoFocusQty,
+        ),
+      ),
+    );
+    if (result != null && mounted) {
+      final qty =
+          MathUtils.formatDecimalNum(1, double.tryParse(result['qty']?.toString() ?? '') ?? 0);
+      final price =
+          MathUtils.formatDecimalNum(2, double.tryParse(result['price']?.toString() ?? '') ?? 0);
+      setState(() {
+        row.qtyController.text = MathUtils.formatDecimal(1, qty);
+        row.priceController.text = MathUtils.formatDecimal(2, price);
+        _recalcRow(row);
+        if (row.rawData != null) {
+          row.rawData!['qty'] = qty;
+          row.rawData!['price'] = price;
+          row.rawData!['amt'] = row.amt;
+        }
+      });
+    }
   }
 
   /// 红外扫描框是否渲染（数量失焦后焦点恢复的判据，与扫描框渲染条件保持一致）
@@ -1929,6 +1978,231 @@ class _CgthsqAddPageState extends State<CgthsqAddPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+// =================== 商品详情弹窗 ===================
+class _ProDetailSheet extends StatefulWidget {
+  const _ProDetailSheet({
+    required this.productData,
+    required this.initialPrice,
+    required this.initialQty,
+    this.autoFocusQty = false,
+  });
+  final Map<String, dynamic> productData;
+  final double initialPrice;
+  final double initialQty;
+
+  /// 扫码弹窗模式：打开时自动聚焦数量输入框并全选文本
+  final bool autoFocusQty;
+
+  @override
+  State<_ProDetailSheet> createState() => _ProDetailSheetState();
+}
+
+class _ProDetailSheetState extends State<_ProDetailSheet> {
+  late TextEditingController _priceCtrl;
+  late TextEditingController _qtyCtrl;
+
+  /// 数量焦点：扫码弹窗模式下手动请求焦点，保证 iOS/Android 均可靠唤起键盘
+  final FocusNode _qtyFocusNode = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _priceCtrl = TextEditingController(text: widget.initialPrice.toStringAsFixed(2));
+    final qty = widget.initialQty;
+    _qtyCtrl = TextEditingController(
+      text: qty == qty.toInt() ? qty.toInt().toString() : qty.toStringAsFixed(2),
+    );
+    // 扫码弹窗模式：延迟到弹窗入场动画（约250ms）结束后再请求焦点，
+    // 避免动画期间焦点被路由切换吞掉；聚焦后全选默认数量，便于直接覆盖输入
+    if (widget.autoFocusQty) {
+      Future.delayed(const Duration(milliseconds: 350), () {
+        if (!mounted) return;
+        _qtyFocusNode.requestFocus();
+        _qtyCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _qtyCtrl.text.length);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _priceCtrl.dispose();
+    _qtyCtrl.dispose();
+    _qtyFocusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = widget.productData;
+    final String name = data['productname']?.toString() ?? data['name']?.toString() ?? '';
+    final String unit = data['unit']?.toString() ?? '';
+    final String size = data['size']?.toString() ?? '';
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).padding.bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: 50,
+            child: Row(
+              children: [
+                const SizedBox(width: 48),
+                Expanded(
+                  child: Text(
+                    name,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF111827)),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                SizedBox(
+                  width: 48,
+                  child: Center(
+                    child: GestureDetector(
+                      onTap: () => Navigator.pop(context),
+                      child: const Icon(Icons.close, size: 22, color: Color(0xFF6B7280)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: Color(0xFFE5E7EB)),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                _buildFormField(
+                    label: '数量', controller: _qtyCtrl, isDecimal: true, focusNode: _qtyFocusNode),
+                const Divider(height: 1, color: Color(0xFFF3F4F6)),
+                _buildFormField(label: '单价', controller: _priceCtrl, isDecimal: true),
+                if (unit.isNotEmpty) ...[
+                  const Divider(height: 1, color: Color(0xFFF3F4F6)),
+                  _buildInfoRow('单位', unit),
+                ],
+                if (size.isNotEmpty) ...[
+                  const Divider(height: 1, color: Color(0xFFF3F4F6)),
+                  _buildInfoRow('规格', size),
+                ],
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(context),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF6B7280),
+                      side: const BorderSide(color: Color(0xFFE5E7EB)),
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                    child: const Text('取消', style: TextStyle(fontSize: 15)),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: () {
+                      Navigator.pop(context, {
+                        'qty': MathUtils.formatDecimal(1, double.tryParse(_qtyCtrl.text) ?? 0.0),
+                        'price':
+                            MathUtils.formatDecimal(2, double.tryParse(_priceCtrl.text) ?? 0.0),
+                      });
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF006EFF),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                    child: const Text('确定',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static Widget _buildInfoRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 80,
+            child: Text(label,
+                style: const TextStyle(
+                    fontSize: 14, color: Color(0xFF374151), fontWeight: FontWeight.w500)),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: const TextStyle(fontSize: 14, color: Color(0xFF111827)),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static Widget _buildFormField({
+    required String label,
+    required TextEditingController controller,
+    bool isDecimal = false,
+    FocusNode? focusNode,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 80,
+            child: Text(label,
+                style: const TextStyle(
+                    fontSize: 14, color: Color(0xFF374151), fontWeight: FontWeight.w500)),
+          ),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              focusNode: focusNode,
+              keyboardType: isDecimal
+                  ? const TextInputType.numberWithOptions(decimal: true)
+                  : const TextInputType.numberWithOptions(),
+              inputFormatters:
+                  isDecimal ? [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))] : null,
+              textAlign: TextAlign.right,
+              style: const TextStyle(fontSize: 14, color: Color(0xFF111827)),
+              decoration: const InputDecoration(
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+                hintStyle: TextStyle(fontSize: 14, color: Color(0xFFD1D5DB)),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

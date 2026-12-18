@@ -6,7 +6,10 @@ import 'package:flutter_deer/net/http_api.dart';
 import 'package:flutter_deer/net/http_helper.dart';
 import 'package:flutter_deer/pages/business/wms/location/edit.dart';
 import 'package:flutter_deer/res/constant.dart';
+import 'package:flutter_deer/util/barcode_utils.dart';
+import 'package:flutter_deer/util/toast_utils.dart';
 import 'package:flutter_deer/widgets/common_select_sheet.dart';
+import 'package:flutter_deer/widgets/qr_code_scanner_page.dart';
 import 'package:sp_util/sp_util.dart';
 
 /// 读取接口字段并转为字符串（兼容 dynamic 返回）
@@ -124,8 +127,9 @@ class _WmsLocationListPageState extends State<WmsLocationListPage> {
 
     final Map<String, dynamic> params = <String, dynamic>{
       'is_page': 1,
-      'field': '',
-      'type': '',
+      // 排序：按货位编号升序，与小程序端 paramsdef 保持一致
+      'field': 'locationcode',
+      'type': 'asc',
       'page': _page,
       'pagesize': _pageSize,
       // 关键字搜索（商品名称/条码/自编码/货位号/货位号名称）：字段名为 searchcond
@@ -176,6 +180,34 @@ class _WmsLocationListPageState extends State<WmsLocationListPage> {
     _page = 1;
     _hasMore = true;
     _loadData();
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    _retParam();
+  }
+
+  /// 搜索框扫码（对齐小程序 scanFn）：称码先还原为普通商品条码再查询
+  Future<void> _scanSearch() async {
+    final Object? code = await Navigator.push<dynamic>(
+      context,
+      MaterialPageRoute<dynamic>(builder: (_) => const QrCodeScannerPage()),
+    );
+    if (!mounted) {
+      return;
+    }
+    final String scancode = code?.toString().trim() ?? '';
+    if (scancode.isEmpty) {
+      Toast.show('请扫描正确条码');
+      return;
+    }
+    // 称码（条码秤打印的重量码/金额码）先还原为普通商品条码，与采购入库等页面口径一致；
+    // 非称码 parseScaleBarcode 返回 null，回退为原始扫码结果
+    final ScaleBarcodeResult? scaleInfo = parseScaleBarcode(scancode);
+    final String searchCode = scaleInfo?.productCode ?? scancode;
+    _searchController.text = searchCode;
+    _searchController.selection = TextSelection.collapsed(offset: searchCode.length);
+    _retParam();
   }
 
   // ────────────────────────── 筛选 ──────────────────────────
@@ -487,9 +519,15 @@ class _WmsLocationListPageState extends State<WmsLocationListPage> {
     );
   }
 
+  /// 搜索框：唯一一层外边框（TextField 各状态边框全部置空），右侧内嵌扫码按钮
   Widget _buildSearchField() {
-    return SizedBox(
+    return Container(
       height: 38,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: const Color(0xFFDEDEDE)),
+        borderRadius: BorderRadius.circular(6),
+      ),
       child: TextField(
         controller: _searchController,
         textInputAction: TextInputAction.search,
@@ -500,24 +538,38 @@ class _WmsLocationListPageState extends State<WmsLocationListPage> {
           hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF9CA3AF)),
           prefixIcon: const Icon(Icons.search, size: 18, color: Color(0xFF9CA3AF)),
           prefixIconConstraints: const BoxConstraints(minWidth: 30),
-          suffixIcon: _searchTextEmpty
-              ? null
-              : GestureDetector(
-                  onTap: () {
-                    _searchController.clear();
-                    _retParam();
-                  },
-                  child: const Icon(Icons.clear, size: 16, color: Color(0xFF9CA3AF)),
+          suffixIcon: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (!_searchTextEmpty)
+                GestureDetector(
+                  onTap: _clearSearch,
+                  behavior: HitTestBehavior.opaque,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4),
+                    child: Icon(Icons.clear, size: 16, color: Color(0xFF9CA3AF)),
+                  ),
                 ),
-          suffixIconConstraints: const BoxConstraints(minWidth: 30),
-          isDense: true,
-          filled: true,
-          fillColor: const Color(0xFFF7F7F7),
-          contentPadding: const EdgeInsets.symmetric(vertical: 8),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(6),
-            borderSide: BorderSide.none,
+              // 搜索框内嵌扫码：称码先转普通商品条码再查询（同 wms/launch 列表的扫码入口）
+              GestureDetector(
+                onTap: _scanSearch,
+                behavior: HitTestBehavior.opaque,
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 6),
+                  child: Icon(Icons.qr_code_scanner, size: 18, color: _primaryColor),
+                ),
+              ),
+            ],
           ),
+          suffixIconConstraints: const BoxConstraints(),
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(vertical: 8),
+          // 边框统一由外层 Container 提供：enabled/focused/disabled 全部置空，
+          // 避免聚焦时再叠一层主题边框形成重影
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          disabledBorder: InputBorder.none,
         ),
       ),
     );

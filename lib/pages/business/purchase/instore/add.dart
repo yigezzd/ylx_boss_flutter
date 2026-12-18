@@ -28,6 +28,7 @@ import 'package:flutter_deer/util/product_unit_utils.dart';
 import 'package:flutter_deer/util/spec_product_utils.dart';
 import 'package:flutter_deer/util/toast_utils.dart';
 import 'package:flutter_deer/widgets/boss_svg_icon.dart';
+import 'package:flutter_deer/widgets/common_select_sheet.dart';
 import 'package:flutter_deer/widgets/load_image.dart';
 import 'package:flutter_deer/widgets/qr_code_scanner_page.dart';
 import 'package:flutter_deer/widgets/row_index_badge.dart';
@@ -119,6 +120,20 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
   // 入库明细列表（新增模式使用）
   final List<_DetailRow> _items = [];
 
+  // ---- 采购费用（对齐 PC instore/edit.vue）----
+  // cgFeeManageFlag=1 显示采购费用；cgFeeAllotCostFlag=1 显示费用分摊方式及明细分摊字段
+  bool _feeManageFlag = false;
+  bool _feeAllotCostFlag = false;
+
+  /// 表头采购费用文本（费用明细合计，两位小数）
+  String _feeAmtText = '0.00';
+
+  /// 费用分摊方式：0 不分摊、1 按数量分摊、2 按金额分摊
+  int _feesharetype = 1;
+
+  /// 采购费用明细
+  final List<_FeeRow> _feeRows = [];
+
   @override
   void initState() {
     super.initState();
@@ -183,6 +198,17 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
       }
     } catch (_) {}
 
+    // 采购费用配置开关（对齐 PC loginParamResp.cgFeeManageFlag / cgFeeAllotCostFlag）
+    // 暂时屏蔽采购费用：强制关闭开关，恢复时还原下面两行读取配置即可
+    // _feeManageFlag = _loginParamInt('cgFeeManageFlag') == 1;
+    // _feeAllotCostFlag = _loginParamInt('cgFeeAllotCostFlag') == 1;
+    _feeManageFlag = false;
+    _feeAllotCostFlag = false;
+    // 新增模式开启采购费用：默认一条空费用明细（对齐 PC formDefault）
+    if (!_isEdit && _feeManageFlag) {
+      _feeRows.add(_FeeRow());
+    }
+
     if (_isEdit) {
       _loadDetail();
     } else {
@@ -209,8 +235,10 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
       if (storeStr.isNotEmpty) {
         final Map<String, dynamic> storeMap = jsonDecode(storeStr) as Map<String, dynamic>;
         debugPrint('[入库新增] storeMap keys: ${storeMap.keys.toList()}');
-        debugPrint('[入库新增] storeMap["id"] = ${storeMap['id']} '
-            '(type: ${storeMap['id']?.runtimeType})');
+        debugPrint(
+          '[入库新增] storeMap["id"] = ${storeMap['id']} '
+          '(type: ${storeMap['id']?.runtimeType})',
+        );
 
         // 兼容多种数据类型（int/double/String）和多种字段名（id/storeid/bsid）
         _storeid = _parseIntFlexible(storeMap, ['id', 'storeid', 'bsid']);
@@ -218,8 +246,10 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
         _storetype = _parseIntFlexible(storeMap, ['storetype']);
         _storeController.text = storeMap['name']?.toString() ?? '';
 
-        debugPrint('[入库新增] 解析结果: _storeid=$_storeid, '
-            '_storename=$_storename, _storetype=$_storetype');
+        debugPrint(
+          '[入库新增] 解析结果: _storeid=$_storeid, '
+          '_storename=$_storename, _storetype=$_storetype',
+        );
       } else {
         debugPrint('[入库新增] SpUtil store 为空，未登录或数据未保存');
       }
@@ -253,46 +283,50 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
     // 区域中心不赋值默认仓库（对齐 Vue）
     if (_storetype == 4) return;
     request(HttpApi.counterGetList, {
-      'sids': _storeid.toString(),
-      'stopflag': 0,
-      'cond': '',
-      'is_page': 1,
-      'page': 1,
-      'pagesize': 50,
-    }).then((result) {
-      if (!mounted) return;
-      final data = result['data'];
-      List<dynamic> list = [];
-      if (data is Map<String, dynamic>) {
-        list = (data['list'] as List?) ?? [];
-      } else if (data is List) {
-        list = data;
-      }
-      // 过滤入库仓库(inflag==1)，按 countertype 升序排序（对齐 Vue isCurrentIn）
-      final candidates = list
-          .whereType<Map<String, dynamic>>()
-          .where((item) => item['inflag']?.toString() == '1')
-          .toList()
-        ..sort((a, b) {
-          final ta = _parseIntFlexible(a, ['countertype']) ?? 0;
-          final tb = _parseIntFlexible(b, ['countertype']) ?? 0;
-          return ta.compareTo(tb);
+          'sids': _storeid.toString(),
+          'stopflag': 0,
+          'cond': '',
+          'is_page': 1,
+          'page': 1,
+          'pagesize': 50,
+        })
+        .then((result) {
+          if (!mounted) return;
+          final data = result['data'];
+          List<dynamic> list = [];
+          if (data is Map<String, dynamic>) {
+            list = (data['list'] as List?) ?? [];
+          } else if (data is List) {
+            list = data;
+          }
+          // 过滤入库仓库(inflag==1)，按 countertype 升序排序（对齐 Vue isCurrentIn）
+          final candidates =
+              list
+                  .whereType<Map<String, dynamic>>()
+                  .where((item) => item['inflag']?.toString() == '1')
+                  .toList()
+                ..sort((a, b) {
+                  final ta = _parseIntFlexible(a, ['countertype']) ?? 0;
+                  final tb = _parseIntFlexible(b, ['countertype']) ?? 0;
+                  return ta.compareTo(tb);
+                });
+          // 过滤后为空时回退取第一个仓库，保证默认仓库功能生效
+          final pool = candidates.isNotEmpty
+              ? candidates
+              : list.whereType<Map<String, dynamic>>().toList();
+          if (pool.isEmpty) return;
+          final first = pool.first;
+          setState(() {
+            _counterid = first['counterid']?.toString();
+            _warehouseController.text = first['countername']?.toString() ?? '';
+            _countertype = _parseIntFlexible(first, ['countertype']);
+          });
+          // 默认仓库异步回写属于初始化动作，回写后重建基线，避免零操作返回被误判为脏数据
+          _refreshSnapshot();
+        })
+        .catchError((Object e) {
+          debugPrint('[入库新增] 默认仓库拉取失败: $e');
         });
-      // 过滤后为空时回退取第一个仓库，保证默认仓库功能生效
-      final pool =
-          candidates.isNotEmpty ? candidates : list.whereType<Map<String, dynamic>>().toList();
-      if (pool.isEmpty) return;
-      final first = pool.first;
-      setState(() {
-        _counterid = first['counterid']?.toString();
-        _warehouseController.text = first['countername']?.toString() ?? '';
-        _countertype = _parseIntFlexible(first, ['countertype']);
-      });
-      // 默认仓库异步回写属于初始化动作，回写后重建基线，避免零操作返回被误判为脏数据
-      _refreshSnapshot();
-    }).catchError((Object e) {
-      debugPrint('[入库新增] 默认仓库拉取失败: $e');
-    });
   }
 
   /// 清除所有商品的批次信息（对齐 Vue clearBatchInfo）
@@ -377,7 +411,8 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
       params['billid'] = _newBillid;
     }
     debugPrint(
-        '[updateCgPrice-instore] bsid=${params['bsid']}, supid=${params['supid']}, billid=${params['billid']}, items=${detaillist.length}');
+      '[updateCgPrice-instore] bsid=${params['bsid']}, supid=${params['supid']}, billid=${params['billid']}, items=${detaillist.length}',
+    );
 
     try {
       final result = await request(HttpApi.purchaseUpdateCgPrice, params);
@@ -422,7 +457,9 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
           // 更新采购价（cgprice 优先，为 0 时取 price）
           final cgprice = double.tryParse(item['cgprice']?.toString() ?? '') ?? 0;
           final price = MathUtils.formatDecimalNum(
-              2, cgprice != 0 ? cgprice : (double.tryParse(item['price']?.toString() ?? '') ?? 0));
+            2,
+            cgprice != 0 ? cgprice : (double.tryParse(item['price']?.toString() ?? '') ?? 0),
+          );
           row.priceController.text = MathUtils.formatDecimal(2, price);
 
           // 更新库存
@@ -440,6 +477,8 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
             if (newUnitId != null) row.rawData!['unitonlyid'] = newUnitId;
           }
         }
+        // 价格/行变更后重算费用分摊
+        _calcFeeAllot();
       });
     } catch (e) {
       debugPrint('[updateCgPrice] 刷新价格失败: $e');
@@ -534,6 +573,9 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
     for (final row in _items) {
       row.dispose();
     }
+    for (final row in _feeRows) {
+      row.dispose();
+    }
     super.dispose();
   }
 
@@ -548,78 +590,108 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
     final Map<String, dynamic> params =
         overrideParams ?? Map<String, dynamic>.from(widget.billData!);
 
-    request(HttpApi.purchaseInstoreGetInfo, params).then((result) {
-      if (!mounted) return;
-      final data = result['data'];
-      if (data is Map<String, dynamic>) {
-        setState(() {
-          _billData = data;
-          _reviewFlowUsers = _parseReviewList(data['reviewFlowUsers']);
-          _reviewBillFlows = _parseReviewList(data['reviewBillFlows']);
-          _supController.text = data['supname']?.toString() ?? '';
-          _storeController.text = data['storename']?.toString() ?? '';
-          _warehouseController.text = data['countername']?.toString() ?? '';
-          _buyerController.text = data['buyername']?.toString() ?? '';
-          _refbillnoController.text = data['refbillno']?.toString() ?? '';
-          _remarkController.text = data['remark']?.toString() ?? '';
-          _fileLists = (data['fileLists'] as List? ?? [])
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList();
-          // 加载 ID 变量，待审核编辑时选择组件需要
-          _supid = data['supid']?.toString();
-          _storeid = _parseIntFlexible(data, ['bsid', 'storeid']);
-          _storename = data['storename']?.toString();
-          _storetype = _parseIntFlexible(data, ['storetype']);
-          _counterid = data['counterid']?.toString();
-          _buyerid = data['buyerid']?.toString();
-          _buyername = data['buyername']?.toString();
-          // 存储仓库存储方式
-          _countertype = _parseIntFlexible(data, ['countertype']);
-          // 加载原单号类型和ID
-          _refbilltype = _parseIntFlexible(data, ['refbilltype']) ?? 1;
-          // 单据类型：1 采购入库、3 特价入库（须先于明细价格处理，回显规则依赖该值）
-          _billtype = _parseIntFlexible(data, ['billtype']) ?? 1;
-          _refbillidFromInfo = data['refbillid']?.toString();
-          // 将 API 明细转换为统一的 _DetailRow 对象
-          final list = data['detaillist'] as List? ?? [];
-          for (final row in _items) {
-            row.dispose();
+    request(HttpApi.purchaseInstoreGetInfo, params)
+        .then((result) {
+          if (!mounted) return;
+          final data = result['data'];
+          if (data is Map<String, dynamic>) {
+            setState(() {
+              _billData = data;
+              _reviewFlowUsers = _parseReviewList(data['reviewFlowUsers']);
+              _reviewBillFlows = _parseReviewList(data['reviewBillFlows']);
+              _supController.text = data['supname']?.toString() ?? '';
+              _storeController.text = data['storename']?.toString() ?? '';
+              _warehouseController.text = data['countername']?.toString() ?? '';
+              _buyerController.text = data['buyername']?.toString() ?? '';
+              _refbillnoController.text = data['refbillno']?.toString() ?? '';
+              _remarkController.text = data['remark']?.toString() ?? '';
+              _fileLists = (data['fileLists'] as List? ?? [])
+                  .whereType<Map>()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .toList();
+              // 加载 ID 变量，待审核编辑时选择组件需要
+              _supid = data['supid']?.toString();
+              _storeid = _parseIntFlexible(data, ['bsid', 'storeid']);
+              _storename = data['storename']?.toString();
+              _storetype = _parseIntFlexible(data, ['storetype']);
+              _counterid = data['counterid']?.toString();
+              _buyerid = data['buyerid']?.toString();
+              _buyername = data['buyername']?.toString();
+              // 存储仓库存储方式
+              _countertype = _parseIntFlexible(data, ['countertype']);
+              // 加载原单号类型和ID
+              _refbilltype = _parseIntFlexible(data, ['refbilltype']) ?? 1;
+              // 单据类型：1 采购入库、3 特价入库（须先于明细价格处理，回显规则依赖该值）
+              _billtype = _parseIntFlexible(data, ['billtype']) ?? 1;
+              _refbillidFromInfo = data['refbillid']?.toString();
+              // 将 API 明细转换为统一的 _DetailRow 对象
+              final list = data['detaillist'] as List? ?? [];
+              for (final row in _items) {
+                row.dispose();
+              }
+              _items.clear();
+              for (final v in list) {
+                if (v is! Map) continue;
+                final c = Map<String, dynamic>.from(v);
+                // 对齐 boss 项目 handleProperty：特价入库保留单据价格，普通入库用 cgprice 更新显示价格
+                final price = _savedPrice(c);
+                c['price'] = double.parse(price.toStringAsFixed(2));
+                // 对齐 Vue handleProperty：amt 始终由 qty*price 重算
+                final qtyLoad = double.tryParse(c['qty']?.toString() ?? '') ?? 0;
+                final row = _DetailRow();
+                row.prodid = c['prodid']?.toString() ?? c['productid']?.toString() ?? '';
+                row.nameController.text =
+                    c['productname']?.toString() ?? c['name']?.toString() ?? '';
+                row.qtyController.text = MathUtils.formatDecimal(
+                  1,
+                  double.tryParse(c['qty']?.toString() ?? '') ?? 0,
+                );
+                row.priceController.text = price.toStringAsFixed(2);
+                row.giftQtyController.text = MathUtils.formatDecimal(
+                  1,
+                  double.tryParse(c['presentqty']?.toString() ?? c['giftqty']?.toString() ?? '') ??
+                      0,
+                );
+                row.batchno = c['batchno']?.toString() ?? '';
+                row.batchController.text = row.batchno;
+                row.barcodeController.text =
+                    c['barcode']?.toString() ?? c['selfbarcode']?.toString() ?? '';
+                row.amt = MathUtils.formatDecimalNum(3, MathUtils.mul(qtyLoad, price));
+                row.rawData = c;
+                _items.add(row);
+              }
+              // 采购费用回显（对齐 PC getInfo）：金额两位小数、分摊方式兜底、明细归一化
+              _feeAmtText = (double.tryParse(data['feeamt']?.toString() ?? '') ?? 0)
+                  .toStringAsFixed(2);
+              _feesharetype = _parseIntFlexible(data, ['feesharetype']) ?? 1;
+              for (final r in _feeRows) {
+                r.dispose();
+              }
+              _feeRows.clear();
+              final feeList = data['feedetaillist'] as List? ?? [];
+              for (final f in feeList) {
+                if (f is! Map) continue;
+                final fr = _FeeRow()
+                  ..feeitem = f['feeitem']?.toString() ?? ''
+                  ..feename = f['feename']?.toString() ?? '';
+                fr.amtController.text = (double.tryParse(f['amt']?.toString() ?? '') ?? 0)
+                    .toStringAsFixed(2);
+                fr.remarkController.text = f['remark']?.toString() ?? '';
+                _feeRows.add(fr);
+              }
+              // 费用明细为空且可编辑时补一条空行（对齐 PC getInfo）
+              if (_feeRows.isEmpty && _feeManageFlag && _bolHandle) {
+                _feeRows.add(_FeeRow());
+              }
+              _calcFeeAllot();
+            });
           }
-          _items.clear();
-          for (final v in list) {
-            if (v is! Map) continue;
-            final c = Map<String, dynamic>.from(v);
-            // 对齐 boss 项目 handleProperty：特价入库保留单据价格，普通入库用 cgprice 更新显示价格
-            final price = _savedPrice(c);
-            c['price'] = double.parse(price.toStringAsFixed(2));
-            // 对齐 Vue handleProperty：amt 始终由 qty*price 重算
-            final qtyLoad = double.tryParse(c['qty']?.toString() ?? '') ?? 0;
-            final row = _DetailRow();
-            row.prodid = c['prodid']?.toString() ?? c['productid']?.toString() ?? '';
-            row.nameController.text = c['productname']?.toString() ?? c['name']?.toString() ?? '';
-            row.qtyController.text =
-                MathUtils.formatDecimal(1, double.tryParse(c['qty']?.toString() ?? '') ?? 0);
-            row.priceController.text = price.toStringAsFixed(2);
-            row.giftQtyController.text = MathUtils.formatDecimal(
-                1,
-                double.tryParse(c['presentqty']?.toString() ?? c['giftqty']?.toString() ?? '') ??
-                    0);
-            row.batchno = c['batchno']?.toString() ?? '';
-            row.batchController.text = row.batchno!;
-            row.barcodeController.text =
-                c['barcode']?.toString() ?? c['selfbarcode']?.toString() ?? '';
-            row.amt = MathUtils.formatDecimalNum(3, MathUtils.mul(qtyLoad, price));
-            row.rawData = c;
-            _items.add(row);
-          }
+        })
+        .whenComplete(() {
+          if (mounted) setState(() => _detailLoading = false);
+          // 详情加载完成后重建基线，未改动直接离开不弹窗
+          _refreshSnapshot();
         });
-      }
-    }).whenComplete(() {
-      if (mounted) setState(() => _detailLoading = false);
-      // 详情加载完成后重建基线，未改动直接离开不弹窗
-      _refreshSnapshot();
-    });
   }
 
   // =================== 返回与未保存修改检测 ===================
@@ -635,9 +707,14 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
       _remarkController.text,
       _refbillnoController.text,
       jsonEncode(_fileLists),
+      _feesharetype,
+      _feeAmtText,
+      _feeRows.map((r) => '${r.feeitem}_${r.feename}_${r.amtText}_${r.remark}').join(','),
       _items
-          .map((r) =>
-              '${r.prodid}_${r.nameController.text}_${r.qtyController.text}_${r.priceController.text}_${r.giftQtyController.text}')
+          .map(
+            (r) =>
+                '${r.prodid}_${r.nameController.text}_${r.qtyController.text}_${r.priceController.text}_${r.giftQtyController.text}',
+          )
           .join(','),
     ].join('|');
   }
@@ -674,8 +751,11 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
 
   // =================== 提交保存 ===================
   /// 统一提交（新增 / 编辑共用）
-  Future<void> _submit(
-      {bool isDraft = false, bool withSign = false, bool popAfterSave = false}) async {
+  Future<void> _submit({
+    bool isDraft = false,
+    bool withSign = false,
+    bool popAfterSave = false,
+  }) async {
     if (_isEdit) {
       if (!PermissionUtils.checkPermission('011703', showTip: false)) {
         Toast.show('你无权编辑采购入库，请在后台修改权限');
@@ -690,11 +770,7 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
     // 操作审计：提交保存
     final String actionName = _isEdit ? '保存修改' : '保存单据';
     final String? detail = isDraft ? '存为草稿' : (withSign ? '保存并审核' : null);
-    FileLogWriter.instance.writeOperationLog(
-      '采购入库${_isEdit ? "详情" : "新增"}',
-      actionName,
-      detail,
-    );
+    FileLogWriter.instance.writeOperationLog('采购入库${_isEdit ? "详情" : "新增"}', actionName, detail);
 
     // ---------- 校验 ----------
     if (!_isSigned) {
@@ -724,7 +800,8 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
     } else {
       submitItems = _items
           .where(
-              (row) => (row.prodid ?? '').isNotEmpty && row.nameController.text.trim().isNotEmpty)
+            (row) => (row.prodid ?? '').isNotEmpty && row.nameController.text.trim().isNotEmpty,
+          )
           .toList();
     }
 
@@ -740,6 +817,22 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
       if (qty == 0 && presentqty == 0) {
         Toast.show('请填写数量');
         return;
+      }
+    }
+
+    // 费用明细校验：未选费用项目的行会被 _appendFeeParams 过滤丢弃，已录金额/备注时需拦截提示
+    if (_feeManageFlag) {
+      for (var i = 0; i < _feeRows.length; i++) {
+        final row = _feeRows[i];
+        final amtText = row.amtController.text.trim();
+        if (amtText.isNotEmpty && double.tryParse(amtText) == null) {
+          Toast.show('第${i + 1}行请输入正确的费用金额');
+          return;
+        }
+        if (row.feeitem.isEmpty && (row.amtValue != 0 || row.remark.isNotEmpty)) {
+          Toast.show('第${i + 1}行请选择费用项目');
+          return;
+        }
       }
     }
 
@@ -765,6 +858,7 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
                   _items.remove(row);
                   row.dispose();
                 }
+                _calcFeeAllot();
               });
             }
             // 对齐 Vue：弹窗确认后置 false 防止重复弹出
@@ -913,8 +1007,10 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
       // 编辑模式：计算 sellamt
       double totalSellAmt = 0;
       for (final item in detaillist) {
-        totalSellAmt =
-            MathUtils.add(totalSellAmt, double.tryParse(item['sellamt']?.toString() ?? '0') ?? 0);
+        totalSellAmt = MathUtils.add(
+          totalSellAmt,
+          double.tryParse(item['sellamt']?.toString() ?? '0') ?? 0,
+        );
       }
       params['billsellamt'] = MathUtils.roundTo(totalSellAmt);
       params['refbillid'] = _refbillidFromInfo ?? _billData!['refbillid']?.toString() ?? '';
@@ -961,39 +1057,44 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
     params['buyername'] = _buyername ?? '';
     params['refbilltype'] = _refbilltype ?? 1;
     params['refbillno'] = _refbillnoController.text.trim();
+    // 采购费用参数（对齐 PC appendFeeParams / writeData）：分摊方式 + 费用明细 + 表头合计
+    params['feesharetype'] = _feesharetype;
+    _appendFeeParams(params);
 
-    request(HttpApi.purchaseInstoreSave, params).then((result) {
-      if (!mounted) return;
-      Toast.show(result['retmsg']?.toString() ?? '保存成功');
-      // 保存成功后重建基线，避免后续跳转/停留被误判为未保存
-      _refreshSnapshot();
-      final retData = result['data'];
-      if (retData is Map<String, dynamic>) {
-        if (_isEdit) {
-          _loadDetail(Map<String, dynamic>.from(retData));
-        } else {
-          final String? newBillid = retData['billid']?.toString();
-          if (newBillid != null && newBillid.isNotEmpty) {
-            setState(() => _newBillid = newBillid);
-            // 对齐 Vue _saveAndAudit：保存成功后先同步回写 res 至 _billData（等同 query.value = res），
-            // 保证紧随其后的审核流程（_doSign）能取到单据数据；_loadDetail 随后会以 getInfo 结果覆盖
-            _billData = Map<String, dynamic>.from(retData);
-            _loadDetail(Map<String, dynamic>.from(retData));
+    request(HttpApi.purchaseInstoreSave, params)
+        .then((result) {
+          if (!mounted) return;
+          Toast.show(result['retmsg']?.toString() ?? '保存成功');
+          // 保存成功后重建基线，避免后续跳转/停留被误判为未保存
+          _refreshSnapshot();
+          final retData = result['data'];
+          if (retData is Map<String, dynamic>) {
+            if (_isEdit) {
+              _loadDetail(Map<String, dynamic>.from(retData));
+            } else {
+              final String? newBillid = retData['billid']?.toString();
+              if (newBillid != null && newBillid.isNotEmpty) {
+                setState(() => _newBillid = newBillid);
+                // 对齐 Vue _saveAndAudit：保存成功后先同步回写 res 至 _billData（等同 query.value = res），
+                // 保证紧随其后的审核流程（_doSign）能取到单据数据；_loadDetail 随后会以 getInfo 结果覆盖
+                _billData = Map<String, dynamic>.from(retData);
+                _loadDetail(Map<String, dynamic>.from(retData));
+              } else {
+                Navigator.pop(context, true);
+              }
+            }
+            // 保存后若需审核
+            if (withSign) {
+              _doSignAfterSave(retData);
+            }
+            if (popAfterSave && !withSign && mounted) Navigator.pop(context, true);
           } else {
-            Navigator.pop(context, true);
+            if (!_isEdit) Navigator.pop(context, true);
           }
-        }
-        // 保存后若需审核
-        if (withSign) {
-          _doSignAfterSave(retData);
-        }
-        if (popAfterSave && !withSign && mounted) Navigator.pop(context, true);
-      } else {
-        if (!_isEdit) Navigator.pop(context, true);
-      }
-    }).whenComplete(() {
-      if (mounted) setState(() => _submitAction = _PIAction.none);
-    });
+        })
+        .whenComplete(() {
+          if (mounted) setState(() => _submitAction = _PIAction.none);
+        });
   }
 
   /// 将原单 getInfo 返回的明细填充到 _items，并回填供应商/机构/仓库等字段（对齐 Vue orderConfirm）
@@ -1062,7 +1163,8 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
       } else if (raw['notorderedqty'] != null) {
         qty = double.tryParse(raw['notorderedqty'].toString()) ?? 0;
       } else {
-        qty = (double.tryParse(raw['qty']?.toString() ?? '') ?? 0) -
+        qty =
+            (double.tryParse(raw['qty']?.toString() ?? '') ?? 0) -
             (double.tryParse(raw['orderedqty']?.toString() ?? '') ?? 0);
       }
       // 对齐 Vue orderConfirm：记录订货数量/差异数量，提交前按 cyqty = qty - orderqty 重算
@@ -1118,6 +1220,8 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
         }
       }
     }
+    // 原单带入明细后重算费用分摊
+    _calcFeeAllot();
   }
 
   // =================== 多级审批 ===================
@@ -1163,22 +1267,21 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
   void _initSignUserBtn() {
     if (_isAdmin) return;
     if (!_isEdit && _storeid != null) {
-      request(HttpApi.reviewTypeConfigGetNewBillSignUser, {
-        'billtypeid': '0506',
-        'bsid': _storeid,
-      }).then((result) {
-        if (!mounted) return;
-        final data = result['data'];
-        if (data is List && data.isNotEmpty) {
-          setState(() {
-            _billSign = data.any((item) => item['userid']?.toString() == _userid);
+      request(HttpApi.reviewTypeConfigGetNewBillSignUser, {'billtypeid': '0506', 'bsid': _storeid})
+          .then((result) {
+            if (!mounted) return;
+            final data = result['data'];
+            if (data is List && data.isNotEmpty) {
+              setState(() {
+                _billSign = data.any((item) => item['userid']?.toString() == _userid);
+              });
+            } else {
+              setState(() => _billSign = true);
+            }
+          })
+          .catchError((_) {
+            if (mounted) setState(() => _billSign = false);
           });
-        } else {
-          setState(() => _billSign = true);
-        }
-      }).catchError((_) {
-        if (mounted) setState(() => _billSign = false);
-      });
     }
   }
 
@@ -1303,24 +1406,22 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
     if (confirm != true) return;
 
     // 操作审计：撤回单据
-    FileLogWriter.instance.writeOperationLog(
-      '采购入库详情',
-      '撤回单据',
-      '单号: ${_billData?['billno'] ?? ''}',
-    );
+    FileLogWriter.instance.writeOperationLog('采购入库详情', '撤回单据', '单号: ${_billData?['billno'] ?? ''}');
 
     setState(() => _submitAction = _PIAction.withdraw);
     final params = Map<String, dynamic>.from(_billData!);
     params['reviewsignflag'] = 2;
     params['reviewremark'] = '';
     params['signflag'] = 1;
-    request(HttpApi.purchaseInstoreSign, params).then((result) {
-      if (!mounted) return;
-      Toast.show(result['retmsg']?.toString() ?? '撤回成功');
-      _loadDetail(_billData);
-    }).whenComplete(() {
-      if (mounted) setState(() => _submitAction = _PIAction.none);
-    });
+    request(HttpApi.purchaseInstoreSign, params)
+        .then((result) {
+          if (!mounted) return;
+          Toast.show(result['retmsg']?.toString() ?? '撤回成功');
+          _loadDetail(_billData);
+        })
+        .whenComplete(() {
+          if (mounted) setState(() => _submitAction = _PIAction.none);
+        });
   }
 
   /// 审批操作弹窗（通过/驳回 + 备注）
@@ -1347,10 +1448,7 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
             color: Colors.white,
             borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
           ),
-          child: _ApprovalLogSheet(
-            reviewBillFlows: _reviewBillFlows,
-            scrollController: scrollCtrl,
-          ),
+          child: _ApprovalLogSheet(reviewBillFlows: _reviewBillFlows, scrollController: scrollCtrl),
         ),
       ),
     );
@@ -1360,22 +1458,17 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
   Future<void> _print() async {
     if (_billData == null) return;
     // 操作审计：打印单据
-    FileLogWriter.instance.writeOperationLog(
-      '采购入库详情',
-      '打印单据',
-      '单号: ${_billData?['billno'] ?? ''}',
-    );
-    final printParams = {
-      'menuid': '050601',
-      'data': _billData,
-    };
+    FileLogWriter.instance.writeOperationLog('采购入库详情', '打印单据', '单号: ${_billData?['billno'] ?? ''}');
+    final printParams = {'menuid': '050601', 'data': _billData};
     setState(() => _submitAction = _PIAction.print);
-    request(HttpApi.purchaseInstorePrint, printParams).then((result) {
-      if (!mounted) return;
-      Toast.show(result['retmsg']?.toString() ?? '打印成功');
-    }).whenComplete(() {
-      if (mounted) setState(() => _submitAction = _PIAction.none);
-    });
+    request(HttpApi.purchaseInstorePrint, printParams)
+        .then((result) {
+          if (!mounted) return;
+          Toast.show(result['retmsg']?.toString() ?? '打印成功');
+        })
+        .whenComplete(() {
+          if (mounted) setState(() => _submitAction = _PIAction.none);
+        });
   }
 
   /// 反审核
@@ -1396,11 +1489,7 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
     if (confirm != true) return;
 
     // 操作审计：反审核
-    FileLogWriter.instance.writeOperationLog(
-      '采购入库详情',
-      '反审核',
-      '单号: ${_billData?['billno'] ?? ''}',
-    );
+    FileLogWriter.instance.writeOperationLog('采购入库详情', '反审核', '单号: ${_billData?['billno'] ?? ''}');
 
     setState(() => _submitAction = _PIAction.retsign);
     // 构造完整反审核参数（对齐 Vue fsignFn 发送 query.value 完整单据对象）：
@@ -1424,17 +1513,19 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
     if (dl is! List || dl.isEmpty) {
       params['detaillist'] = _buildSubmitDetailList();
     }
-    request(HttpApi.purchaseInstoreRetsign, params).then((result) {
-      if (!mounted) return;
-      Toast.show(result['retmsg']?.toString() ?? '反审成功');
-      setState(() {
-        _reviewFlowUsers = [];
-        _reviewBillFlows = [];
-      });
-      _loadDetail(params);
-    }).whenComplete(() {
-      if (mounted) setState(() => _submitAction = _PIAction.none);
-    });
+    request(HttpApi.purchaseInstoreRetsign, params)
+        .then((result) {
+          if (!mounted) return;
+          Toast.show(result['retmsg']?.toString() ?? '反审成功');
+          setState(() {
+            _reviewFlowUsers = [];
+            _reviewBillFlows = [];
+          });
+          _loadDetail(params);
+        })
+        .whenComplete(() {
+          if (mounted) setState(() => _submitAction = _PIAction.none);
+        });
   }
 
   /// 删除单据
@@ -1458,20 +1549,18 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
     if (confirm != true) return;
 
     // 操作审计：删除单据
-    FileLogWriter.instance.writeOperationLog(
-      '采购入库详情',
-      '删除单据',
-      '单号: ${_billData?['billno'] ?? ''}',
-    );
+    FileLogWriter.instance.writeOperationLog('采购入库详情', '删除单据', '单号: ${_billData?['billno'] ?? ''}');
 
     setState(() => _submitAction = _PIAction.delete);
-    request(HttpApi.purchaseInstoreDelBill, _billData).then((result) {
-      if (!mounted) return;
-      Toast.show(result['retmsg']?.toString() ?? '删除成功');
-      Navigator.pop(context, true);
-    }).whenComplete(() {
-      if (mounted) setState(() => _submitAction = _PIAction.none);
-    });
+    request(HttpApi.purchaseInstoreDelBill, _billData)
+        .then((result) {
+          if (!mounted) return;
+          Toast.show(result['retmsg']?.toString() ?? '删除成功');
+          Navigator.pop(context, true);
+        })
+        .whenComplete(() {
+          if (mounted) setState(() => _submitAction = _PIAction.none);
+        });
   }
 
   // =================== 批量选择 ===================
@@ -1530,6 +1619,7 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
       }
       _selectedIndices.clear();
       _isSelectMode = false;
+      _calcFeeAllot();
     });
   }
 
@@ -1579,26 +1669,32 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
           }
           // 语音带价格时优先用语音价格，否则按单据类型取价（特价入库取促销进价）
           final voicePrice = double.tryParse(item['price']?.toString() ?? '') ?? 0;
-          final batchPrice =
-              MathUtils.formatDecimalNum(2, voicePrice != 0 ? voicePrice : _entryPrice(prod));
+          final batchPrice = MathUtils.formatDecimalNum(
+            2,
+            voicePrice != 0 ? voicePrice : _entryPrice(prod),
+          );
           final batchQty = MathUtils.formatDecimalNum(
-              1, double.tryParse((item['quantity'] ?? 1).toString()) ?? 1);
+            1,
+            double.tryParse((item['quantity'] ?? 1).toString()) ?? 1,
+          );
           setState(() {
             _items.insert(
-                0,
-                _DetailRow()
-                  ..nameController.text =
-                      prod['productname']?.toString() ?? prod['name']?.toString() ?? name
-                  ..qtyController.text = batchQty == batchQty.toInt()
-                      ? batchQty.toInt().toString()
-                      : batchQty.toString()
-                  ..priceController.text = MathUtils.formatDecimal(2, batchPrice)
-                  ..batchno = prod['batchno']?.toString() ?? ''
-                  ..prodid = prod['prodid']?.toString() ?? prod['productid']?.toString() ?? ''
-                  ..barcodeController.text =
-                      prod['barcode']?.toString() ?? prod['selfbarcode']?.toString() ?? ''
-                  ..amt = MathUtils.formatDecimalNum(3, MathUtils.mul(batchQty, batchPrice))
-                  ..rawData = Map<String, dynamic>.from(prod));
+              0,
+              _DetailRow()
+                ..nameController.text =
+                    prod['productname']?.toString() ?? prod['name']?.toString() ?? name
+                ..qtyController.text = batchQty == batchQty.toInt()
+                    ? batchQty.toInt().toString()
+                    : batchQty.toString()
+                ..priceController.text = MathUtils.formatDecimal(2, batchPrice)
+                ..batchno = prod['batchno']?.toString() ?? ''
+                ..prodid = prod['prodid']?.toString() ?? prod['productid']?.toString() ?? ''
+                ..barcodeController.text =
+                    prod['barcode']?.toString() ?? prod['selfbarcode']?.toString() ?? ''
+                ..amt = MathUtils.formatDecimalNum(3, MathUtils.mul(batchQty, batchPrice))
+                ..rawData = Map<String, dynamic>.from(prod),
+            );
+            _calcFeeAllot();
           });
           matchCount++;
         } else {
@@ -1657,13 +1753,17 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
 
   List<Map<String, dynamic>> _buildSubmitDetailList() {
     _syncAllAmt();
+    _calcFeeAllot();
     return _items.map((row) {
       final qty = MathUtils.formatDecimalNum(1, double.tryParse(row.qtyController.text) ?? 0);
       final price = MathUtils.formatDecimalNum(2, double.tryParse(row.priceController.text) ?? 0);
-      final giftqty =
-          MathUtils.formatDecimalNum(1, double.tryParse(row.giftQtyController.text) ?? 0);
-      final item =
-          row.rawData != null ? Map<String, dynamic>.from(row.rawData!) : <String, dynamic>{};
+      final giftqty = MathUtils.formatDecimalNum(
+        1,
+        double.tryParse(row.giftQtyController.text) ?? 0,
+      );
+      final item = row.rawData != null
+          ? Map<String, dynamic>.from(row.rawData!)
+          : <String, dynamic>{};
       item['productname'] = row.nameController.text.trim();
       item['prodname'] = row.nameController.text.trim();
       item['qty'] = qty;
@@ -1679,8 +1779,123 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
       item['presentqty'] = giftqty;
       item['prodid'] = row.prodid ?? item['productid'] ?? '';
       item['productid'] = item['productid'] ?? row.prodid ?? '';
+      // 费用分摊字段（对齐 PC 明细行 feeallotamt / feeallotprice）
+      item['feeallotamt'] = row.feeAllotAmt;
+      item['feeallotprice'] = row.feeAllotPrice;
       return item;
     }).toList();
+  }
+
+  // =================== 采购费用与分摊（对齐 PC instore/edit.vue）===================
+
+  /// 采购费用合计（费用明细金额之和）
+  double get _feeTotal {
+    double sum = 0;
+    for (final row in _feeRows) {
+      sum = MathUtils.add(sum, row.amtValue);
+    }
+    return sum;
+  }
+
+  /// 采购费用合计文本（两位小数）
+  String get _feeTotalText => MathUtils.roundTo(_feeTotal).toStringAsFixed(2);
+
+  /// 费用分摊方式名称
+  String get _feesharetypeName {
+    switch (_feesharetype) {
+      case 0:
+        return '不分摊';
+      case 2:
+        return '按金额分摊';
+      default:
+        return '按数量分摊';
+    }
+  }
+
+  /// 按指定位数四舍五入（对齐 PC Number(x.toFixed(n))）
+  static double _roundFixed(double val, int digits) {
+    return double.tryParse(val.toStringAsFixed(digits)) ?? 0;
+  }
+
+  /// 重算费用分摊（对齐 PC calcFeeAllot）：
+  /// 0 不分摊、1 按数量分摊、2 按金额分摊；最后一个有效基数行取差额兜底，
+  /// 行分摊单价 = 分摊费用 / 数量
+  void _calcFeeAllot() {
+    final rows = _items;
+    final fee = _roundFixed(_feeTotal, 2);
+    _feeAmtText = fee.toStringAsFixed(2);
+    final method = _feesharetype;
+    if (!_feeAllotCostFlag || method == 0 || fee <= 0 || rows.isEmpty) {
+      for (final row in rows) {
+        row.feeAllotAmt = 0;
+        row.feeAllotPrice = 0;
+        row.rawData?['feeallotamt'] = 0;
+        row.rawData?['feeallotprice'] = 0;
+      }
+      return;
+    }
+    final basis = rows.map((row) {
+      if (method == 2) {
+        return row.amt ??
+            MathUtils.mul(
+              double.tryParse(row.qtyController.text) ?? 0,
+              double.tryParse(row.priceController.text) ?? 0,
+            );
+      }
+      return double.tryParse(row.qtyController.text) ?? 0;
+    }).toList();
+    double total = 0;
+    for (final val in basis) {
+      total = MathUtils.add(total, val);
+    }
+    if (total == 0) {
+      for (final row in rows) {
+        row.feeAllotAmt = 0;
+        row.feeAllotPrice = 0;
+        row.rawData?['feeallotamt'] = 0;
+        row.rawData?['feeallotprice'] = 0;
+      }
+      return;
+    }
+    int lastIndex = -1;
+    for (int i = 0; i < basis.length; i++) {
+      if (basis[i] > 0) lastIndex = i;
+    }
+    double allocated = 0;
+    for (int i = 0; i < rows.length; i++) {
+      final row = rows[i];
+      double share;
+      if (i == lastIndex) {
+        share = _roundFixed(MathUtils.subtract(fee, allocated), 4);
+      } else {
+        share = basis[i] != 0
+            ? _roundFixed(MathUtils.divide(MathUtils.mul(fee, basis[i]), total), 4)
+            : 0;
+        allocated = _roundFixed(MathUtils.add(allocated, share), 4);
+      }
+      final qty = double.tryParse(row.qtyController.text) ?? 0;
+      row.feeAllotAmt = share;
+      row.feeAllotPrice = qty != 0 ? _roundFixed(MathUtils.divide(share, qty), 6) : 0;
+      row.rawData?['feeallotamt'] = row.feeAllotAmt;
+      row.rawData?['feeallotprice'] = row.feeAllotPrice;
+    }
+  }
+
+  /// 保存前整理费用参数（对齐 PC appendFeeParams）：过滤未选费用项目的空行
+  void _appendFeeParams(Map<String, dynamic> params) {
+    final list = <Map<String, dynamic>>[];
+    for (final row in _feeRows) {
+      if (row.feeitem.isEmpty) continue;
+      list.add({
+        'feeitem': row.feeitem,
+        'feename': row.feename,
+        'amt': row.amtValue.toStringAsFixed(2),
+        'isort': list.length + 1,
+        'remark': row.remark,
+      });
+    }
+    params['feedetaillist'] = list;
+    params['feeamt'] = _feeTotalText;
   }
 
   bool get _readOnly => _isEdit && (_isSigned || !_bolHandle);
@@ -1771,10 +1986,7 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
               // （linkDh 隐藏扫码框时同样需要补偿，避免卡片贴顶）
               if (!_readOnly && !_showScanBox) const SliverToBoxAdapter(child: SizedBox(height: 8)),
               // ---- 粘性表头：扫描框 + 商品明细标题 + 列头（滚到此处后固定） ----
-              SliverPersistentHeader(
-                pinned: true,
-                delegate: _StickyHeaderDelegate(state: this),
-              ),
+              SliverPersistentHeader(pinned: true, delegate: _StickyHeaderDelegate(state: this)),
               // ---- 明细行列表 ----
               if (_items.isNotEmpty)
                 SliverList.builder(
@@ -1795,8 +2007,13 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
                         counterid: _counterid,
                         billtype: _billtype,
                         onToggle: () => _toggleIndex(index),
-                        onChanged: () => setState(() {}),
+                        onChanged: () {
+                          // 行数量/金额变化后重算费用分摊
+                          _calcFeeAllot();
+                          setState(() {});
+                        },
                         onQtyBlur: _returnFocusToScanIfIdle,
+                        feeAllotCostFlag: _feeAllotCostFlag,
                       ),
                     ),
                   ),
@@ -1807,11 +2024,14 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
                   child: Padding(
                     padding: EdgeInsets.symmetric(vertical: 48),
                     child: Center(
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        LoadAssetImage('state/zwsp', width: 80, height: 80),
-                        SizedBox(height: 12),
-                        Text('暂无商品明细', style: TextStyle(fontSize: 13, color: Color(0xFF9CA3AF))),
-                      ]),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          LoadAssetImage('state/zwsp', width: 80, height: 80),
+                          SizedBox(height: 12),
+                          Text('暂无商品明细', style: TextStyle(fontSize: 13, color: Color(0xFF9CA3AF))),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -1842,10 +2062,7 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
           children: [
             // 扫描输入框（仅非只读且设置了显示红外输入框，且未开启“只能按订货单入库”时显示）
             if (_showScanBox) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-                child: _buildScanInput(),
-              ),
+              Padding(padding: const EdgeInsets.fromLTRB(8, 8, 8, 0), child: _buildScanInput()),
               const SizedBox(height: 8),
             ],
             // 商品明细卡片（仅标题栏 + 列头）
@@ -1875,11 +2092,14 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
                           ),
                           const SizedBox(width: 8),
                           const Expanded(
-                            child: Text('商品明细',
-                                style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF111827))),
+                            child: Text(
+                              '商品明细',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF111827),
+                              ),
+                            ),
                           ),
                           if (!_readOnly) ...[
                             GestureDetector(
@@ -1887,19 +2107,24 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(_isSelectMode ? Icons.close : Icons.delete_outline,
-                                      size: 17,
+                                  Icon(
+                                    _isSelectMode ? Icons.close : Icons.delete_outline,
+                                    size: 17,
+                                    color: _isSelectMode
+                                        ? const Color(0xFF6B7280)
+                                        : const Color(0xFFFF4D4F),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Text(
+                                    _isSelectMode ? '取消' : '删除',
+                                    style: TextStyle(
+                                      fontSize: 12,
                                       color: _isSelectMode
                                           ? const Color(0xFF6B7280)
-                                          : const Color(0xFFFF4D4F)),
-                                  const SizedBox(width: 2),
-                                  Text(_isSelectMode ? '取消' : '删除',
-                                      style: TextStyle(
-                                          fontSize: 12,
-                                          color: _isSelectMode
-                                              ? const Color(0xFF6B7280)
-                                              : const Color(0xFFFF4D4F),
-                                          fontWeight: FontWeight.w500)),
+                                          : const Color(0xFFFF4D4F),
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -1912,11 +2137,14 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
                                   children: [
                                     BossSvgIcon(svgFile: 'scan.svg', size: 12, color: accentColor),
                                     const SizedBox(width: 2),
-                                    Text('扫描',
-                                        style: TextStyle(
-                                            fontSize: 12,
-                                            color: accentColor,
-                                            fontWeight: FontWeight.w500)),
+                                    Text(
+                                      '扫描',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: accentColor,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -1929,19 +2157,24 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.qr_code,
-                                        size: 14,
+                                    Icon(
+                                      Icons.qr_code,
+                                      size: 14,
+                                      color: linkDh
+                                          ? const Color(0xFFC0C4CC)
+                                          : const Color(0xFFFF6B00),
+                                    ),
+                                    const SizedBox(width: 2),
+                                    Text(
+                                      '固定扫描',
+                                      style: TextStyle(
+                                        fontSize: 12,
                                         color: linkDh
                                             ? const Color(0xFFC0C4CC)
-                                            : const Color(0xFFFF6B00)),
-                                    const SizedBox(width: 2),
-                                    Text('固定扫描',
-                                        style: TextStyle(
-                                            fontSize: 12,
-                                            color: linkDh
-                                                ? const Color(0xFFC0C4CC)
-                                                : const Color(0xFFFF6B00),
-                                            fontWeight: FontWeight.w500)),
+                                            : const Color(0xFFFF6B00),
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -1954,11 +2187,14 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
                                 children: [
                                   Icon(Icons.add_circle_outline, size: 16, color: accentColor),
                                   const SizedBox(width: 2),
-                                  Text('新增',
-                                      style: TextStyle(
-                                          fontSize: 12,
-                                          color: accentColor,
-                                          fontWeight: FontWeight.w500)),
+                                  Text(
+                                    '新增',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: accentColor,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -1974,36 +2210,52 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
                       child: const Row(
                         children: [
                           Expanded(
-                              flex: 5,
-                              child: Text('商品信息',
-                                  style: TextStyle(
-                                      fontSize: 12,
-                                      color: Color(0xFF6B7280),
-                                      fontWeight: FontWeight.w500))),
+                            flex: 5,
+                            child: Text(
+                              '商品信息',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFF6B7280),
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
                           Expanded(
-                              flex: 3,
-                              child: Text('采购进价',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                      fontSize: 12,
-                                      color: Color(0xFF6B7280),
-                                      fontWeight: FontWeight.w500))),
+                            flex: 3,
+                            child: Text(
+                              '采购进价',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFF6B7280),
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
                           Expanded(
-                              flex: 2,
-                              child: Text('赠送',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                      fontSize: 12,
-                                      color: Color(0xFF6B7280),
-                                      fontWeight: FontWeight.w500))),
+                            flex: 2,
+                            child: Text(
+                              '赠送',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFF6B7280),
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
                           Expanded(
-                              flex: 3,
-                              child: Text('数量',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                      fontSize: 12,
-                                      color: Color(0xFF6B7280),
-                                      fontWeight: FontWeight.w500))),
+                            flex: 3,
+                            child: Text(
+                              '数量',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFF6B7280),
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -2039,18 +2291,16 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
       title: '单号：$billno',
       titleRight: Text(
         statusLabel,
-        style: TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w500,
-          color: statusColor,
-        ),
+        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: statusColor),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         child: Row(
           children: [
-            Text('制单信息：$createtime',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A))),
+            Text(
+              '制单信息：$createtime',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A)),
+            ),
             const SizedBox(width: 16),
             Text(buyername, style: const TextStyle(fontSize: 12, color: Color(0xFF7A7A7A))),
           ],
@@ -2100,12 +2350,19 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('审核日志',
-                  style: TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF333333))),
+              const Text(
+                '审核日志',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF333333),
+                ),
+              ),
               if (totalNodes > 0)
-                Text('共$totalNodes个审批节点',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF888888))),
+                Text(
+                  '共$totalNodes个审批节点',
+                  style: const TextStyle(fontSize: 12, color: Color(0xFF888888)),
+                ),
             ],
           ),
           const SizedBox(height: 10),
@@ -2113,8 +2370,10 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
             Row(
               children: [
                 Expanded(
-                  child: Text(currentInfo,
-                      style: const TextStyle(fontSize: 13, color: Color(0xFF333333))),
+                  child: Text(
+                    currentInfo,
+                    style: const TextStyle(fontSize: 13, color: Color(0xFF333333)),
+                  ),
                 ),
                 GestureDetector(
                   onTap: _showApprovalLogDialog,
@@ -2152,6 +2411,16 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
         const Divider(height: 1, color: Color(0xFFF3F4F6)),
         _buildReadonlyField(label: '原单号', value: _refbillnoController.text),
         const Divider(height: 1, color: Color(0xFFF3F4F6)),
+        if (_feeManageFlag) ...[
+          // 只读态点击查看采购费用明细（对齐 PC 只读可查看费用明细 tab）
+          _buildReadonlyField(label: '采购费用', value: _feeTotalText, onTap: _openFeeSheet),
+          const Divider(height: 1, color: Color(0xFFF3F4F6)),
+        ],
+        // 费用分摊方式仅受 cgFeeAllotCostFlag 控制（对齐 PC 模板 v-if）
+        if (_feeAllotCostFlag) ...[
+          _buildReadonlyField(label: '费用分摊方式', value: _feesharetypeName, labelWidth: 96),
+          const Divider(height: 1, color: Color(0xFFF3F4F6)),
+        ],
         _buildReadonlyField(label: '经手人', value: _buyerController.text),
         const Divider(height: 1, color: Color(0xFFF3F4F6)),
         _buildReadonlyField(label: '备注', value: _remarkController.text),
@@ -2221,8 +2490,11 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
           required: true,
           value: _warehouseController.text,
           onTap: () async {
-            final result = await SelectWarehousePage.show(context,
-                bsid: _storeid, initialSelectedId: _counterid);
+            final result = await SelectWarehousePage.show(
+              context,
+              bsid: _storeid,
+              initialSelectedId: _counterid,
+            );
             if (result != null && mounted) {
               setState(() {
                 _counterid = result['counterid']?.toString();
@@ -2250,6 +2522,28 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
           onTap: () => _onTapRefbill(),
         ),
         const Divider(height: 1, color: Color(0xFFF3F4F6)),
+        if (_feeManageFlag) ...[
+          SelectFieldItem(
+            label: '采购费用',
+            labelWidth: 96,
+            value: _feeTotalText,
+            // 点击进入采购费用明细（只读态不可编辑）
+            enabled: !_readOnly,
+            onTap: _openFeeSheet,
+          ),
+          const Divider(height: 1, color: Color(0xFFF3F4F6)),
+        ],
+        // 费用分摊方式仅受 cgFeeAllotCostFlag 控制（对齐 PC 模板 v-if）
+        if (_feeAllotCostFlag) ...[
+          SelectFieldItem(
+            label: '费用分摊方式',
+            labelWidth: 96,
+            value: _feesharetypeName,
+            enabled: !_readOnly,
+            onTap: _pickFeesharetype,
+          ),
+          const Divider(height: 1, color: Color(0xFFF3F4F6)),
+        ],
         SelectFieldItem(
           label: '经手人',
           value: _buyerController.text,
@@ -2265,11 +2559,7 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
           },
         ),
         const Divider(height: 1, color: Color(0xFFF3F4F6)),
-        _buildField(
-          controller: _remarkController,
-          label: '备注',
-          hint: '请输入备注信息',
-        ),
+        _buildField(controller: _remarkController, label: '备注', hint: '请输入备注信息'),
         const Divider(height: 1, color: Color(0xFFF3F4F6)),
         _buildAttachButton(),
       ],
@@ -2431,96 +2721,110 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
 
     // “更多”按钮（删除/打印）- reviewsignflag != 2 && bolHandleTT
     if (!_isWithdrawPending && _bolHandleTT) {
-      buttons.add(PopupMenuButton<String>(
-        onSelected: (val) {
-          if (val == 'delete') _delBill();
-          if (val == 'print') _print();
-        },
-        offset: const Offset(0, -120),
-        itemBuilder: (ctx) => [
-          const PopupMenuItem(value: 'delete', child: Text('删除')),
-          const PopupMenuItem(value: 'print', child: Text('打印')),
-        ],
-        child: Container(
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            border: Border.all(color: const Color(0xFFE5E7EB)),
-            borderRadius: BorderRadius.circular(8),
+      buttons.add(
+        PopupMenuButton<String>(
+          onSelected: (val) {
+            if (val == 'delete') _delBill();
+            if (val == 'print') _print();
+          },
+          offset: const Offset(0, -120),
+          itemBuilder: (ctx) => [
+            const PopupMenuItem(value: 'delete', child: Text('删除')),
+            const PopupMenuItem(value: 'print', child: Text('打印')),
+          ],
+          child: Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              border: Border.all(color: const Color(0xFFE5E7EB)),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('更多', style: TextStyle(fontSize: 14, color: Color(0xFF374151))),
+                SizedBox(width: 4),
+                Icon(Icons.arrow_drop_up, size: 18, color: Color(0xFF6B7280)),
+              ],
+            ),
           ),
-          child: const Row(mainAxisSize: MainAxisSize.min, children: [
-            Text('更多', style: TextStyle(fontSize: 14, color: Color(0xFF374151))),
-            SizedBox(width: 4),
-            Icon(Icons.arrow_drop_up, size: 18, color: Color(0xFF6B7280)),
-          ]),
         ),
-      ));
+      );
     }
 
     // 保存/审核按钮 - signflag!=2 && reviewsignflag!=2 && (bolHandleTT || (reviewFlowUsers>0 && bolHandleT))
-    final showSaveAndAudit = !_isRejected &&
+    final showSaveAndAudit =
+        !_isRejected &&
         !_isWithdrawPending &&
         (_bolHandleTT || (_reviewFlowUsers.isNotEmpty && _bolHandleT));
     if (showSaveAndAudit) {
       if (buttons.isNotEmpty) buttons.add(const SizedBox(width: 12));
-      buttons.add(Expanded(
-        child: OutlinedButton(
-          onPressed: isLoading ? null : () => _submit(),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: const Color(0xFF006EFF),
-            side: const BorderSide(color: Color(0xFF006EFF)),
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      buttons.add(
+        Expanded(
+          child: OutlinedButton(
+            onPressed: isLoading ? null : () => _submit(),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xFF006EFF),
+              side: const BorderSide(color: Color(0xFF006EFF)),
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            child: _submitAction == _PIAction.save
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF006EFF)),
+                  )
+                : const Text('保存', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
           ),
-          child: _submitAction == _PIAction.save
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF006EFF)))
-              : const Text('保存', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
         ),
-      ));
+      );
     }
 
     // 审核按钮
     if (showSaveAndAudit) {
       if (buttons.isNotEmpty) buttons.add(const SizedBox(width: 12));
-      buttons.add(Expanded(
-        child: ElevatedButton(
-          onPressed: isLoading ? null : _sign,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF006EFF),
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            elevation: 0,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      buttons.add(
+        Expanded(
+          child: ElevatedButton(
+            onPressed: isLoading ? null : _sign,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF006EFF),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            child: const Text('审核', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
           ),
-          child: const Text('审核', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
         ),
-      ));
+      );
     }
 
     // 撤回按钮 - 仅已驳回状态(signflag==2)显示
     if (_isRejected) {
       if (buttons.isNotEmpty) buttons.add(const SizedBox(width: 12));
-      buttons.add(Expanded(
-        child: ElevatedButton(
-          onPressed: isLoading ? null : _restsign,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFFFF9900),
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            elevation: 0,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      buttons.add(
+        Expanded(
+          child: ElevatedButton(
+            onPressed: isLoading ? null : _restsign,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFFF9900),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            child: _submitAction == _PIAction.withdraw
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  )
+                : const Text('撤回', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
           ),
-          child: _submitAction == _PIAction.withdraw
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-              : const Text('撤回', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
         ),
-      ));
+      );
     }
 
     return Row(children: buttons);
@@ -2533,45 +2837,51 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
 
     // 反审核按钮 - bolHandleTTT
     if (_bolHandleTTT) {
-      buttons.add(Expanded(
-        child: OutlinedButton(
-          onPressed: isLoading ? null : _retsign,
-          style: OutlinedButton.styleFrom(
-            foregroundColor: const Color(0xFF006EFF),
-            side: const BorderSide(color: Color(0xFF006EFF)),
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      buttons.add(
+        Expanded(
+          child: OutlinedButton(
+            onPressed: isLoading ? null : _retsign,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xFF006EFF),
+              side: const BorderSide(color: Color(0xFF006EFF)),
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            child: _submitAction == _PIAction.retsign
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF006EFF)),
+                  )
+                : const Text('反审核', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
           ),
-          child: _submitAction == _PIAction.retsign
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF006EFF)))
-              : const Text('反审核', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
         ),
-      ));
+      );
     }
 
     // 打印按钮（已审核状态下始终显示）
     if (buttons.isNotEmpty) buttons.add(const SizedBox(width: 12));
-    buttons.add(Expanded(
-      child: ElevatedButton(
-        onPressed: isLoading ? null : _print,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFF006EFF),
-          foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          elevation: 0,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    buttons.add(
+      Expanded(
+        child: ElevatedButton(
+          onPressed: isLoading ? null : _print,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF006EFF),
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            elevation: 0,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+          child: _submitAction == _PIAction.print
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                )
+              : const Text('打印', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
         ),
-        child: _submitAction == _PIAction.print
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-            : const Text('打印', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
       ),
-    ));
+    );
 
     return Row(children: buttons);
   }
@@ -2581,41 +2891,46 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
     final bool isLoading = _submitAction != _PIAction.none;
     final buttons = <Widget>[];
 
-    buttons.add(Expanded(
-      child: ElevatedButton(
-        onPressed: isLoading ? null : () => _submit(),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFF006EFF),
-          foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          elevation: 0,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        ),
-        child: _submitAction == _PIAction.save
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-            : const Text('保存', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-      ),
-    ));
-
-    // 审核按钮 - billSign
-    if (_billSign) {
-      buttons.add(const SizedBox(width: 12));
-      buttons.add(Expanded(
+    buttons.add(
+      Expanded(
         child: ElevatedButton(
-          onPressed: isLoading ? null : () => _submit(withSign: true),
+          onPressed: isLoading ? null : () => _submit(),
           style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFFFF9900),
+            backgroundColor: const Color(0xFF006EFF),
             foregroundColor: Colors.white,
             padding: const EdgeInsets.symmetric(vertical: 14),
             elevation: 0,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           ),
-          child: const Text('审核', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+          child: _submitAction == _PIAction.save
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                )
+              : const Text('保存', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
         ),
-      ));
+      ),
+    );
+
+    // 审核按钮 - billSign
+    if (_billSign) {
+      buttons.add(const SizedBox(width: 12));
+      buttons.add(
+        Expanded(
+          child: ElevatedButton(
+            onPressed: isLoading ? null : () => _submit(withSign: true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFFF9900),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            child: const Text('审核', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+          ),
+        ),
+      );
     }
 
     return Row(children: buttons);
@@ -2681,7 +2996,7 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
             'batchno',
             'birthdate',
             'validdate',
-            'remark'
+            'remark',
           ],
           // 小计金额失焦反算（对齐 instore/edit.vue writeData key=amt 分支）：
           // cgSupChangeAmtFlag==2 → 反算数量 qty = amt / price（1 位小数），
@@ -2695,8 +3010,11 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
     if (result != null && result.isNotEmpty && mounted) {
       // 采购单据限制录入可选规格商品（对齐 PC 端）：选品页带回的可选规格商品过滤，主规格与普通商品放行
       // 非供货资格商品前置拦截：仅 flag=3 直接过滤不进入明细；flag=2 及其他模式正常入表，由保存期 showNotMasterProductDialog 校验
-      final addList =
-          await filterNotMasterProducts(context, filterOptionalSpecProducts(result), _supid);
+      final addList = await filterNotMasterProducts(
+        context,
+        filterOptionalSpecProducts(result),
+        _supid,
+      );
       if (addList == null || addList.isEmpty || !mounted) return;
       setState(() {
         for (final prod in addList) {
@@ -2708,9 +3026,13 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
               // （Map 去重后返回行覆盖旧行，qty/price/amt 均取返回值，不再累加）
               final row = _items[existIdx];
               final newQty = MathUtils.formatDecimalNum(
-                  1, double.tryParse((prod['qty'] ?? 1).toString()) ?? 1);
+                1,
+                double.tryParse((prod['qty'] ?? 1).toString()) ?? 1,
+              );
               final newGiftqty = MathUtils.formatDecimalNum(
-                  1, double.tryParse((prod['giftqty'] ?? 0).toString()) ?? 0);
+                1,
+                double.tryParse((prod['giftqty'] ?? 0).toString()) ?? 0,
+              );
               // 按单据类型取价：特价入库优先促销进价（对齐 PC handleProperty）
               final newPrice = MathUtils.formatDecimalNum(2, _entryPrice(prod));
               // 优先使用返回数据中的 amt（选择页面已同步计算），否则按 qty × price 计算
@@ -2719,14 +3041,16 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
               final newAmt = _usePromotionPrice(prod)
                   ? MathUtils.mul(newQty, newPrice)
                   : (prodAmtVal != null
-                      ? (double.tryParse(prodAmtVal.toString()) ?? MathUtils.mul(newQty, newPrice))
-                      : MathUtils.mul(newQty, newPrice));
+                        ? (double.tryParse(prodAmtVal.toString()) ??
+                              MathUtils.mul(newQty, newPrice))
+                        : MathUtils.mul(newQty, newPrice));
               final batchno = prod['batchno']?.toString() ?? '';
               row.prodid = prodId;
               row.nameController.text =
                   prod['productname']?.toString() ?? prod['name']?.toString() ?? '';
-              row.qtyController.text =
-                  newQty == newQty.toInt() ? newQty.toInt().toString() : newQty.toString();
+              row.qtyController.text = newQty == newQty.toInt()
+                  ? newQty.toInt().toString()
+                  : newQty.toString();
               row.giftQtyController.text = newGiftqty.toInt().toString();
               row.priceController.text = MathUtils.formatDecimal(2, newPrice);
               row.batchno = batchno;
@@ -2735,7 +3059,9 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
                   prod['barcode']?.toString() ?? prod['selfbarcode']?.toString() ?? '';
               row.amt = MathUtils.formatDecimalNum(3, newAmt);
               row.stockqty = MathUtils.formatDecimalNum(
-                  1, double.tryParse(prod['stockqty']?.toString() ?? '') ?? 0);
+                1,
+                double.tryParse(prod['stockqty']?.toString() ?? '') ?? 0,
+              );
               row.rawData = Map<String, dynamic>.from(prod);
               continue;
             }
@@ -2744,33 +3070,41 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
           final batchno = prod['batchno']?.toString() ?? '';
           // 按单据类型取价：特价入库优先促销进价（对齐 PC handleProperty）
           final price = MathUtils.formatDecimalNum(2, _entryPrice(prod));
-          final qty =
-              MathUtils.formatDecimalNum(1, double.tryParse((prod['qty'] ?? 1).toString()) ?? 1);
+          final qty = MathUtils.formatDecimalNum(
+            1,
+            double.tryParse((prod['qty'] ?? 1).toString()) ?? 1,
+          );
           final giftqty = MathUtils.formatDecimalNum(
-              1, double.tryParse((prod['giftqty'] ?? 0).toString()) ?? 0);
+            1,
+            double.tryParse((prod['giftqty'] ?? 0).toString()) ?? 0,
+          );
           // 优先使用返回数据中的 amt（选择页面已同步计算），促销进价覆盖时按新价格重算
           final prodAmt = prod['amt'];
           final amt = !_usePromotionPrice(prod) && prodAmt != null
               ? (double.tryParse(prodAmt.toString()) ?? MathUtils.mul(qty, price))
               : MathUtils.mul(qty, price);
           _items.insert(
-              0,
-              _DetailRow()
-                ..nameController.text =
-                    prod['productname']?.toString() ?? prod['name']?.toString() ?? ''
-                ..qtyController.text = qty == qty.toInt() ? qty.toInt().toString() : qty.toString()
-                ..priceController.text = MathUtils.formatDecimal(2, price)
-                ..giftQtyController.text = giftqty.toInt().toString()
-                ..batchno = batchno
-                ..batchController.text = batchno
-                ..prodid = prod['prodid']?.toString() ?? prod['productid']?.toString() ?? ''
-                ..barcodeController.text =
-                    prod['barcode']?.toString() ?? prod['selfbarcode']?.toString() ?? ''
-                ..amt = MathUtils.formatDecimalNum(3, amt)
-                ..stockqty = MathUtils.formatDecimalNum(
-                    1, double.tryParse(prod['stockqty']?.toString() ?? '') ?? 0)
-                ..rawData = Map<String, dynamic>.from(prod));
+            0,
+            _DetailRow()
+              ..nameController.text =
+                  prod['productname']?.toString() ?? prod['name']?.toString() ?? ''
+              ..qtyController.text = qty == qty.toInt() ? qty.toInt().toString() : qty.toString()
+              ..priceController.text = MathUtils.formatDecimal(2, price)
+              ..giftQtyController.text = giftqty.toInt().toString()
+              ..batchno = batchno
+              ..batchController.text = batchno
+              ..prodid = prod['prodid']?.toString() ?? prod['productid']?.toString() ?? ''
+              ..barcodeController.text =
+                  prod['barcode']?.toString() ?? prod['selfbarcode']?.toString() ?? ''
+              ..amt = MathUtils.formatDecimalNum(3, amt)
+              ..stockqty = MathUtils.formatDecimalNum(
+                1,
+                double.tryParse(prod['stockqty']?.toString() ?? '') ?? 0,
+              )
+              ..rawData = Map<String, dynamic>.from(prod),
+          );
         }
+        _calcFeeAllot();
       });
     }
     // 扫码多条命中跳转选品返回后恢复焦点（红外连续扫码场景）
@@ -2825,7 +3159,8 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
     final searchCode = scaleInfo?.productCode ?? code;
 
     debugPrint(
-        '[红外扫描] 开始查询条码: $code, searchCode=$searchCode, storeid=$_storeid, counterid=$_counterid, supid=$_supid, isEdit=$_isEdit, scaleType=${scaleInfo?.type}');
+      '[红外扫描] 开始查询条码: $code, searchCode=$searchCode, storeid=$_storeid, counterid=$_counterid, supid=$_supid, isEdit=$_isEdit, scaleType=${scaleInfo?.type}',
+    );
     final params = {
       'scancode': searchCode,
       'is_page': 1,
@@ -2833,138 +3168,149 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
       'pagesize': 10,
       ..._buildMergData(),
     };
-    request(HttpApi.productGetList, params).then((result) {
-      if (!mounted) return;
-      debugPrint('[红外扫描] 接口返回: $result');
-      final data = result['data'];
-      final list = (data is Map<String, dynamic> ? data['list'] : null) as List? ?? [];
-      debugPrint('[红外扫描] 商品列表长度: ${list.length}');
-      if (list.isNotEmpty) {
-        // 自编码命中：仅一条 → 优先匹配自编码商品不跳转；多条 → 跳转选品页
-        // 无自编码命中时：商品条码多条 → 跳转选品页；一条 → 优先匹配该条码商品
-        final codeList = list.where((c) => (c['code']?.toString() ?? '') == searchCode).toList();
-        final barcodeList =
-            list.where((c) => (c['barcode']?.toString() ?? '') == searchCode).toList();
-        final needJump = codeList.length >= 2 || (codeList.isEmpty && barcodeList.length >= 2);
-        Map<String, dynamic>? primary;
-        if (codeList.length == 1) {
-          primary = codeList.first as Map<String, dynamic>;
-        } else if (codeList.isEmpty && barcodeList.length == 1) {
-          primary = barcodeList.first as Map<String, dynamic>;
-        }
-        if (needJump) {
-          // 多条命中：跳转选品页（按扫码词过滤展示候选商品），用户选择后返回合并
-          _selectProducts(initialKeyword: searchCode, returnFocusNode: returnFocusNode);
-          return;
-        }
-        final prod = primary ?? list.first as Map<String, dynamic>;
-        // 采购单据限制扫描录入可选规格商品（对齐 PC 端）：仅多规格且已指定规格行才拦截，主规格可正常录入
-        final specSizeid = (prod['sizeonlyid'] ?? '').toString().trim();
-        if (prod['specflag']?.toString() == '1' && specSizeid.isNotEmpty && specSizeid != '0') {
-          Toast.show('规格商品不支持扫描录入');
-          return;
-        }
-        // 非供货资格商品前置拦截：与当前供应商不匹配的扫码商品不允许录入（对齐 PC/小程序）
-        if (blockNotMasterProduct(prod, _supid)) return;
-        final String prodid = prod['prodid']?.toString() ?? prod['productid']?.toString() ?? '';
-        final String barcode = prod['barcode']?.toString() ?? prod['selfbarcode']?.toString() ?? '';
-        // 复合去重键对齐后台 ROW_KEYS：productid + unitonlyid + sizeonlyid
-        final String unitonlyid = prod['unitonlyid']?.toString() ?? '';
-        final String sizeonlyid = prod['sizeonlyid']?.toString() ?? '';
+    request(HttpApi.productGetList, params)
+        .then((result) {
+          if (!mounted) return;
+          debugPrint('[红外扫描] 接口返回: $result');
+          final data = result['data'];
+          final list = (data is Map<String, dynamic> ? data['list'] : null) as List? ?? [];
+          debugPrint('[红外扫描] 商品列表长度: ${list.length}');
+          if (list.isNotEmpty) {
+            // 自编码命中：仅一条 → 优先匹配自编码商品不跳转；多条 → 跳转选品页
+            // 无自编码命中时：商品条码多条 → 跳转选品页；一条 → 优先匹配该条码商品
+            final codeList = list
+                .where((c) => (c['code']?.toString() ?? '') == searchCode)
+                .toList();
+            final barcodeList = list
+                .where((c) => (c['barcode']?.toString() ?? '') == searchCode)
+                .toList();
+            final needJump = codeList.length >= 2 || (codeList.isEmpty && barcodeList.length >= 2);
+            Map<String, dynamic>? primary;
+            if (codeList.length == 1) {
+              primary = codeList.first as Map<String, dynamic>;
+            } else if (codeList.isEmpty && barcodeList.length == 1) {
+              primary = barcodeList.first as Map<String, dynamic>;
+            }
+            if (needJump) {
+              // 多条命中：跳转选品页（按扫码词过滤展示候选商品），用户选择后返回合并
+              _selectProducts(initialKeyword: searchCode, returnFocusNode: returnFocusNode);
+              return;
+            }
+            final prod = primary ?? list.first as Map<String, dynamic>;
+            // 采购单据限制扫描录入可选规格商品（对齐 PC 端）：仅多规格且已指定规格行才拦截，主规格可正常录入
+            final specSizeid = (prod['sizeonlyid'] ?? '').toString().trim();
+            if (prod['specflag']?.toString() == '1' && specSizeid.isNotEmpty && specSizeid != '0') {
+              Toast.show('规格商品不支持扫描录入');
+              return;
+            }
+            // 非供货资格商品前置拦截：与当前供应商不匹配的扫码商品不允许录入（对齐 PC/小程序）
+            if (blockNotMasterProduct(prod, _supid)) return;
+            final String prodid = prod['prodid']?.toString() ?? prod['productid']?.toString() ?? '';
+            final String barcode =
+                prod['barcode']?.toString() ?? prod['selfbarcode']?.toString() ?? '';
+            // 复合去重键对齐后台 ROW_KEYS：productid + unitonlyid + sizeonlyid
+            final String unitonlyid = prod['unitonlyid']?.toString() ?? '';
+            final String sizeonlyid = prod['sizeonlyid']?.toString() ?? '';
 
-        // 根据条码秤类型计算数量增量
-        double qtyDelta;
-        if (scaleInfo?.type == 'weight') {
-          qtyDelta = scaleInfo!.qty ?? 1;
-        } else if (scaleInfo?.type == 'amount') {
-          // 按单据类型取价：特价入库优先促销进价（对齐 PC handleProperty）
-          final price = _entryPrice(prod);
-          qtyDelta = price > 0 ? (scaleInfo!.amount ?? 0) / price : 1;
-        } else {
-          qtyDelta = 1;
-        }
+            // 根据条码秤类型计算数量增量
+            double qtyDelta;
+            if (scaleInfo?.type == 'weight') {
+              qtyDelta = scaleInfo!.qty ?? 1;
+            } else if (scaleInfo?.type == 'amount') {
+              // 按单据类型取价：特价入库优先促销进价（对齐 PC handleProperty）
+              final price = _entryPrice(prod);
+              qtyDelta = price > 0 ? (scaleInfo!.amount ?? 0) / price : 1;
+            } else {
+              qtyDelta = 1;
+            }
 
-        // 若同一商品（prodid + unitonlyid + sizeonlyid 复合键匹配，对齐后台 ROW_KEYS）已在明细中，累加数量
-        // 同一商品的不同包装/规格视为不同行，可分别录入数量
-        _DetailRow? targetRow;
-        int? targetIndex;
-        bool duplicated = false;
-        if (prodid.isNotEmpty) {
-          final existing = _items.cast<_DetailRow?>().firstWhere(
+            // 若同一商品（prodid + unitonlyid + sizeonlyid 复合键匹配，对齐后台 ROW_KEYS）已在明细中，累加数量
+            // 同一商品的不同包装/规格视为不同行，可分别录入数量
+            _DetailRow? targetRow;
+            int? targetIndex;
+            bool duplicated = false;
+            if (prodid.isNotEmpty) {
+              final existing = _items.cast<_DetailRow?>().firstWhere(
                 (r) =>
                     r!.prodid == prodid &&
                     (r.rawData?['unitonlyid']?.toString() ?? '') == unitonlyid &&
                     (r.rawData?['sizeonlyid']?.toString() ?? '') == sizeonlyid,
                 orElse: () => null,
               );
-          if (existing != null) {
-            if (_scanSettings.scanQtyMode == 0) {
-              // 默认累加模式
-              setState(() {
-                final curQty = double.tryParse(existing.qtyController.text) ?? 0;
-                final newQty = MathUtils.formatDecimalNum(1, curQty + qtyDelta);
-                existing.qtyController.text =
-                    newQty == newQty.toInt() ? newQty.toInt().toString() : newQty.toString();
-                // 编辑模式：同步更新 amt
-                if (existing.amt != null) {
-                  final price = MathUtils.formatDecimalNum(
-                      2, double.tryParse(existing.priceController.text) ?? 0);
-                  existing.amt = MathUtils.formatDecimalNum(3, MathUtils.mul(newQty, price));
+              if (existing != null) {
+                if (_scanSettings.scanQtyMode == 0) {
+                  // 默认累加模式
+                  setState(() {
+                    final curQty = double.tryParse(existing.qtyController.text) ?? 0;
+                    final newQty = MathUtils.formatDecimalNum(1, curQty + qtyDelta);
+                    existing.qtyController.text = newQty == newQty.toInt()
+                        ? newQty.toInt().toString()
+                        : newQty.toString();
+                    // 编辑模式：同步更新 amt
+                    if (existing.amt != null) {
+                      final price = MathUtils.formatDecimalNum(
+                        2,
+                        double.tryParse(existing.priceController.text) ?? 0,
+                      );
+                      existing.amt = MathUtils.formatDecimalNum(3, MathUtils.mul(newQty, price));
+                    }
+                    _calcFeeAllot();
+                  });
+                  Toast.show('扫描添加成功');
                 }
-              });
-              Toast.show('扫描添加成功');
+                targetRow = existing;
+                targetIndex = _items.indexOf(existing);
+                duplicated = true;
+              }
             }
-            targetRow = existing;
-            targetIndex = _items.indexOf(existing);
-            duplicated = true;
-          }
-        }
-        if (!duplicated) {
-          // 按单据类型取价：特价入库优先促销进价（对齐 PC handleProperty）
-          final price = MathUtils.formatDecimalNum(2, _entryPrice(prod));
-          final qty = MathUtils.formatDecimalNum(1, qtyDelta);
-          final batchno = prod['batchno']?.toString() ?? '';
-          final row = _DetailRow()
-            ..nameController.text =
-                prod['productname']?.toString() ?? prod['name']?.toString() ?? ''
-            ..barcodeController.text = barcode
-            ..qtyController.text = qty == qty.toInt() ? qty.toInt().toString() : qty.toString()
-            ..priceController.text = MathUtils.formatDecimal(2, price)
-            ..giftQtyController.text = '0'
-            ..batchno = batchno
-            ..batchController.text = batchno
-            ..prodid = prodid
-            ..amt = MathUtils.formatDecimalNum(3, MathUtils.mul(qty, price))
-            ..rawData = Map<String, dynamic>.from(prod);
-          setState(() {
-            _items.insert(0, row);
-          });
-          if (_scanSettings.scanQtyMode == 0) {
-            Toast.show('扫描添加成功');
-          }
-          targetRow = row;
-          targetIndex = 0;
-        }
+            if (!duplicated) {
+              // 按单据类型取价：特价入库优先促销进价（对齐 PC handleProperty）
+              final price = MathUtils.formatDecimalNum(2, _entryPrice(prod));
+              final qty = MathUtils.formatDecimalNum(1, qtyDelta);
+              final batchno = prod['batchno']?.toString() ?? '';
+              final row = _DetailRow()
+                ..nameController.text =
+                    prod['productname']?.toString() ?? prod['name']?.toString() ?? ''
+                ..barcodeController.text = barcode
+                ..qtyController.text = qty == qty.toInt() ? qty.toInt().toString() : qty.toString()
+                ..priceController.text = MathUtils.formatDecimal(2, price)
+                ..giftQtyController.text = '0'
+                ..batchno = batchno
+                ..batchController.text = batchno
+                ..prodid = prodid
+                ..amt = MathUtils.formatDecimalNum(3, MathUtils.mul(qty, price))
+                ..rawData = Map<String, dynamic>.from(prod);
+              setState(() {
+                _items.insert(0, row);
+                _calcFeeAllot();
+              });
+              if (_scanSettings.scanQtyMode == 0) {
+                Toast.show('扫描添加成功');
+              }
+              targetRow = row;
+              targetIndex = 0;
+            }
 
-        // 根据扫码设置决定后续行为
-        if (_scanSettings.scanQtyMode == 1) {
-          // 弹窗手动输入模式：打开商品详情抽屉
-          if (targetIndex != null) {
-            _showNewModeDetailDrawer(targetIndex);
+            // 根据扫码设置决定后续行为
+            if (_scanSettings.scanQtyMode == 1) {
+              // 弹窗手动输入模式：打开商品详情抽屉
+              if (targetIndex != null) {
+                _showNewModeDetailDrawer(targetIndex);
+              }
+            } else {
+              // 默认累加1模式：焦点处理
+              _focusAfterScan(returnFocusNode, targetRow: targetRow);
+            }
+          } else {
+            if (mounted) Toast.show('未找到匹配商品，请重新扫码录入！');
+            _focusAfterScan(returnFocusNode);
           }
-        } else {
-          // 默认累加1模式：焦点处理
-          _focusAfterScan(returnFocusNode, targetRow: targetRow);
-        }
-      } else {
-        if (mounted) Toast.show('未找到匹配商品，请重新扫码录入！');
-        _focusAfterScan(returnFocusNode);
-      }
-    }).catchError((Object e) {
-      debugPrint('[红外扫描] 接口异常: $e');
-      if (mounted) Toast.show('查询商品失败: $e');
-      _focusAfterScan(returnFocusNode);
-    });
+        })
+        .catchError((Object e) {
+          debugPrint('[红外扫描] 接口异常: $e');
+          if (mounted) Toast.show('查询商品失败: $e');
+          _focusAfterScan(returnFocusNode);
+        });
   }
 
   /// 扫码后焦点处理
@@ -3008,8 +3354,10 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
   /// 明细行数量失焦后焦点"落空"（收起键盘、点按非输入区域等）时，将焦点恢复到红外扫描框，
   /// 支持连续扫码；焦点已落到其他输入框（用户主动点按单价/赠送/其他行等）时不干预，避免打断手工编辑
   void _returnFocusToScanIfIdle() {
-    debugPrint('[焦点恢复] 进入 _returnFocusToScanIfIdle: _showScanBox=$_showScanBox, '
-        'scanContinuous=${_scanSettings.scanContinuous}, showInfraredInput=${_scanSettings.showInfraredInput}');
+    debugPrint(
+      '[焦点恢复] 进入 _returnFocusToScanIfIdle: _showScanBox=$_showScanBox, '
+      'scanContinuous=${_scanSettings.scanContinuous}, showInfraredInput=${_scanSettings.showInfraredInput}',
+    );
     if (!_showScanBox) {
       debugPrint('[焦点恢复] 中断：扫描框未渲染（_showScanBox=false）');
       return;
@@ -3062,13 +3410,7 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
     final code = row.barcodeController.text.trim();
     if (code.isEmpty) return;
 
-    final params = {
-      'scancode': code,
-      'is_page': 1,
-      'page': 1,
-      'pagesize': 1,
-      ..._buildMergData(),
-    };
+    final params = {'scancode': code, 'is_page': 1, 'page': 1, 'pagesize': 1, ..._buildMergData()};
 
     request(HttpApi.productGetList, params).then((result) {
       if (!mounted) return;
@@ -3095,6 +3437,7 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
 
           // 新增空白行
           _items.add(_DetailRow());
+          _calcFeeAllot();
         });
         Toast.show('扫描添加成功');
 
@@ -3147,10 +3490,7 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
                       }
                       return;
                     }
-                    _handleScannedBarcode(
-                      code,
-                      returnFocusNode: _scanFocusNode,
-                    );
+                    _handleScannedBarcode(code, returnFocusNode: _scanFocusNode);
                     if (mounted) {
                       _scanController.clear();
                       _scanFocusNode.requestFocus();
@@ -3226,8 +3566,9 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
           ElevatedButton(
             onPressed: selectedCount > 0 ? _batchDelete : null,
             style: ElevatedButton.styleFrom(
-              backgroundColor:
-                  selectedCount > 0 ? const Color(0xFFEF4444) : const Color(0xFFD1D5DB),
+              backgroundColor: selectedCount > 0
+                  ? const Color(0xFFEF4444)
+                  : const Color(0xFFD1D5DB),
               foregroundColor: Colors.white,
               disabledBackgroundColor: const Color(0xFFD1D5DB),
               disabledForegroundColor: Colors.white,
@@ -3235,8 +3576,10 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
               elevation: 0,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
-            child: Text('删除选中($selectedCount)',
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+            child: Text(
+              '删除选中($selectedCount)',
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+            ),
           ),
         ],
       ),
@@ -3275,7 +3618,10 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
                   child: Text(
                     title,
                     style: const TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF111827)),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF111827),
+                    ),
                   ),
                 ),
                 if (titleRight != null) titleRight,
@@ -3310,26 +3656,35 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: SizedBox(
           height: 24,
-          child: Row(children: [
-            const SizedBox(
-              width: 80,
-              child: Text('附件',
+          child: Row(
+            children: [
+              const SizedBox(
+                width: 80,
+                child: Text(
+                  '附件',
                   style: TextStyle(
-                      fontSize: 14, color: Color(0xFF374151), fontWeight: FontWeight.w500)),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Row(children: [
-                const Icon(Icons.attach_file, size: 16, color: Color(0xFF006EFF)),
-                const SizedBox(width: 4),
-                Text(
-                  '附件(${_fileLists.length})',
-                  style: const TextStyle(fontSize: 14, color: Color(0xFF006EFF)),
+                    fontSize: 14,
+                    color: Color(0xFF374151),
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-              ]),
-            ),
-            const Icon(Icons.chevron_right, size: 18, color: Color(0xFF9CA3AF)),
-          ]),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Row(
+                  children: [
+                    const Icon(Icons.attach_file, size: 16, color: Color(0xFF006EFF)),
+                    const SizedBox(width: 4),
+                    Text(
+                      '附件(${_fileLists.length})',
+                      style: const TextStyle(fontSize: 14, color: Color(0xFF006EFF)),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right, size: 18, color: Color(0xFF9CA3AF)),
+            ],
+          ),
         ),
       ),
     );
@@ -3347,9 +3702,7 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
     final result = await showModalBottomSheet<int>(
       context: context,
       builder: (ctx) => Container(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(ctx).size.height * 0.6,
-        ),
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.6),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -3386,6 +3739,98 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
     }
   }
 
+  /// 选择费用分摊方式（0 不分摊 / 1 按数量分摊 / 2 按金额分摊，对齐 PC instore/edit.vue）
+  Future<void> _pickFeesharetype() async {
+    if (_readOnly) return;
+    const options = [
+      {'value': 0, 'label': '不分摊'},
+      {'value': 1, 'label': '按数量分摊'},
+      {'value': 2, 'label': '按金额分摊'},
+    ];
+    final result = await showModalBottomSheet<int>(
+      context: context,
+      builder: (ctx) => Container(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: const BoxDecoration(
+                border: Border(bottom: BorderSide(color: Color(0xFFE5E7EB))),
+              ),
+              child: Row(
+                children: [
+                  const Text('费用分摊方式', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                  const Spacer(),
+                  GestureDetector(
+                    onTap: () => Navigator.pop(ctx),
+                    child: const Icon(Icons.close, size: 20, color: Color(0xFF6B7280)),
+                  ),
+                ],
+              ),
+            ),
+            for (final opt in options)
+              ListTile(
+                title: Text(opt['label']! as String),
+                trailing: _feesharetype == opt['value']
+                    ? const Icon(Icons.check, size: 18, color: Color(0xFF006EFF))
+                    : null,
+                onTap: () => Navigator.pop(ctx, opt['value']! as int),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (result != null && mounted) {
+      setState(() {
+        _feesharetype = result;
+        // 切换分摊方式后重算明细分摊
+        _calcFeeAllot();
+      });
+    }
+  }
+
+  /// 打开采购费用明细弹窗（对齐 PC 采购费用明细 tab / 小程序 feeEdit.vue）
+  Future<void> _openFeeSheet() async {
+    // 只读态（已审核/无操作权限）仅支持查看费用明细，不回写（对齐 PC 只读可查看费用明细 tab）
+    final readOnly = _readOnly;
+    final initial = _feeRows
+        .map(
+          (r) => _FeeRow()
+            ..feeitem = r.feeitem
+            ..feename = r.feename
+            ..amtController.text = r.amtController.text
+            ..remarkController.text = r.remarkController.text,
+        )
+        .toList();
+    if (initial.isEmpty && !readOnly) initial.add(_FeeRow());
+    final result = await showModalBottomSheet<List<_FeeRow>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => AnimatedPadding(
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+        // 键盘弹起时弹窗整体上移，避免输入框被键盘遮挡
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: _FeeDetailSheet(initialRows: initial, readOnly: readOnly),
+      ),
+    );
+    if (result != null && mounted && !readOnly) {
+      for (final r in _feeRows) {
+        r.dispose();
+      }
+      _feeRows
+        ..clear()
+        ..addAll(result);
+      setState(() {
+        // 费用明细保存后同步表头费用并重算分摊
+        _calcFeeAllot();
+      });
+    }
+  }
+
   /// 单据类型切换的取价策略（对齐 PC instore/edit.vue 的 billtypeChange）：
   /// 切回采购入库不走任何中转快照（行级临时快照随保存丢失，再打开时无法还原），
   /// 统一按 档案进价 cgprice → 原进价 oldprice → 行上当前价 兜底，取不到时保持当前价，
@@ -3411,22 +3856,34 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
       row.amt = MathUtils.formatDecimalNum(3, MathUtils.mul(qty, nextPrice));
     }
     setState(() => _billtype = newBilltype);
+    _calcFeeAllot();
   }
 
   /// 只读字段行（布局参数与 SelectFieldItem 等表单字段一致：标签宽 80、字号 14、行高 24 + 上下 12）
-  Widget _buildReadonlyField({required String label, required String value}) {
-    return Padding(
+  /// [onTap] 非空时整行可点击并显示右箭头（如只读态查看费用明细）
+  Widget _buildReadonlyField({
+    required String label,
+    required String value,
+    double labelWidth = 80,
+    VoidCallback? onTap,
+  }) {
+    final row = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: SizedBox(
         height: 24,
         child: Row(
           children: [
             SizedBox(
-              width: 80,
-              child: Text(label,
-                  style: const TextStyle(
-                      fontSize: 14, color: Color(0xFF374151), fontWeight: FontWeight.w500),
-                  overflow: TextOverflow.ellipsis),
+              width: labelWidth,
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: Color(0xFF374151),
+                  fontWeight: FontWeight.w500,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -3436,10 +3893,13 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
+            if (onTap != null) const Icon(Icons.chevron_right, size: 20, color: Color(0xFF9CA3AF)),
           ],
         ),
       ),
     );
+    if (onTap == null) return row;
+    return GestureDetector(onTap: onTap, behavior: HitTestBehavior.opaque, child: row);
   }
 
   // _buildSelectField 已提取为公共组件 SelectFieldItem (lib/widgets/select_field_item.dart)
@@ -3469,10 +3929,15 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  Text(label,
-                      style: const TextStyle(
-                          fontSize: 14, color: Color(0xFF374151), fontWeight: FontWeight.w500),
-                      overflow: TextOverflow.ellipsis),
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: Color(0xFF374151),
+                      fontWeight: FontWeight.w500,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   if (required)
                     const Positioned(
                       left: -10,
@@ -3480,10 +3945,11 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
                       child: Text(
                         '*',
                         style: TextStyle(
-                            color: Color(0xFFEF4444),
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            height: 1.4),
+                          color: Color(0xFFEF4444),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          height: 1.4,
+                        ),
                       ),
                     ),
                 ],
@@ -3547,19 +4013,26 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
           productData: raw,
           initialPrice: double.tryParse(row.priceController.text) ?? 0,
           initialQty: double.tryParse(row.qtyController.text) ?? 0,
+          // 扫码弹窗模式：自动聚焦数量输入框并全选，便于直接覆盖输入
+          autoFocusQty: true,
           initialGiftQty: double.tryParse(row.giftQtyController.text) ?? 0,
-          initialSellprice: double.tryParse(
+          initialSellprice:
+              double.tryParse(
                 raw['sellprice']?.toString() ??
                     raw['retailprice']?.toString() ??
                     raw['saleprice']?.toString() ??
                     '',
               ) ??
               0,
-          initialAmt: row.amt ??
+          initialAmt:
+              row.amt ??
               MathUtils.formatDecimalNum(
-                  3,
-                  MathUtils.mul(double.tryParse(row.qtyController.text) ?? 0,
-                      double.tryParse(row.priceController.text) ?? 0)),
+                3,
+                MathUtils.mul(
+                  double.tryParse(row.qtyController.text) ?? 0,
+                  double.tryParse(row.priceController.text) ?? 0,
+                ),
+              ),
           initialBatch: row.batchno ?? '',
           initialBirthdate: raw['birthdate']?.toString() ?? '',
           initialValiddate: raw['validdate']?.toString() ?? '',
@@ -3577,8 +4050,9 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
         final giftQty = MathUtils.formatDecimalNum(1, result['giftqty'] as double);
         final newAmt = MathUtils.formatDecimalNum(3, (result['amt'] as num?)?.toDouble() ?? 0);
         row.priceController.text = MathUtils.formatDecimal(2, newPrice);
-        row.qtyController.text =
-            qty == qty.toInt() ? qty.toInt().toString() : qty.toStringAsFixed(2);
+        row.qtyController.text = qty == qty.toInt()
+            ? qty.toInt().toString()
+            : qty.toStringAsFixed(2);
         row.giftQtyController.text = giftQty.toInt().toString();
         row.batchno = result['batchno']?.toString() ?? '';
         row.batchController.text = row.batchno ?? '';
@@ -3586,8 +4060,9 @@ class _PurchaseInstoreAddPageState extends State<PurchaseInstoreAddPage> {
           row.stockqty = (result['stockqty'] as num).toDouble();
         }
         // 金额：优先取弹窗返回值（用户手动修改过金额则反算进价），否则 qty * price
-        row.amt =
-            newAmt != 0 ? newAmt : MathUtils.formatDecimalNum(3, MathUtils.mul(qty, newPrice));
+        row.amt = newAmt != 0
+            ? newAmt
+            : MathUtils.formatDecimalNum(3, MathUtils.mul(qty, newPrice));
         row.rawData = {
           ...raw,
           'price': newPrice,
@@ -3633,6 +4108,12 @@ class _DetailRow {
   /// 门店库存（对齐 Vue stockqty，用于负库存校验）
   double stockqty = 0;
 
+  /// 费用分摊金额（对齐 PC 明细行 feeallotamt）
+  double feeAllotAmt = 0;
+
+  /// 费用分摊单价（对齐 PC 明细行 feeallotprice）
+  double feeAllotPrice = 0;
+
   /// 完整商品原始数据（从选择/扫描/语音获取），提交时与编辑值合并
   Map<String, dynamic>? rawData;
 
@@ -3653,10 +4134,7 @@ class _DetailRow {
   static void _addOnFocusSelectAll(FocusNode node, TextEditingController controller) {
     node.addListener(() {
       if (node.hasFocus && controller.text.isNotEmpty) {
-        controller.selection = TextSelection(
-          baseOffset: 0,
-          extentOffset: controller.text.length,
-        );
+        controller.selection = TextSelection(baseOffset: 0, extentOffset: controller.text.length);
       }
     });
   }
@@ -3668,14 +4146,33 @@ class _DetailRow {
   }
 }
 
+/// 采购费用明细行（对齐 PC feedetaillist 行结构）
+class _FeeRow {
+  _FeeRow();
+
+  String feeitem = '';
+  String feename = '';
+  final TextEditingController amtController = TextEditingController(text: '0.00');
+  final TextEditingController remarkController = TextEditingController();
+
+  /// 费用金额（数值）
+  double get amtValue => double.tryParse(amtController.text.trim()) ?? 0;
+
+  /// 费用金额文本
+  String get amtText => amtController.text.trim();
+
+  /// 备注
+  String get remark => remarkController.text.trim();
+
+  void dispose() {
+    amtController.dispose();
+    remarkController.dispose();
+  }
+}
+
 /// 等级价格推导（对齐 Web 商品档案 priceRateBlur、采购入库 writeData）：
 /// 会员价2/3、批发价2/3 按系统参数配置的等级加价率 × 进价计算，未配置等级加价率时沿用等级1价格
-void _syncLevelPrice(
-  Map<String, dynamic> data,
-  String key, {
-  double? price,
-  double? sellprice,
-}) {
+void _syncLevelPrice(Map<String, dynamic> data, String key, {double? price, double? sellprice}) {
   Map<String, dynamic> cfg = {};
   try {
     final cfgStr = SpUtil.getString(Constant.loginParamResp) ?? '';
@@ -3691,10 +4188,9 @@ void _syncLevelPrice(
     return;
   }
   final p = price ?? double.tryParse(data['price']?.toString() ?? '') ?? 0;
-  final sp = sellprice ??
-      double.tryParse(
-        data['sellprice']?.toString() ?? data['retailprice']?.toString() ?? '',
-      ) ??
+  final sp =
+      sellprice ??
+      double.tryParse(data['sellprice']?.toString() ?? data['retailprice']?.toString() ?? '') ??
       0;
   // 等级2/3统一以进价为基准，进价为空才退回零售价
   final levelBase = p > 0 ? p : sp;
@@ -3759,6 +4255,7 @@ class _DetailItem extends StatefulWidget {
     required this.onToggle,
     this.onChanged,
     this.onQtyBlur,
+    this.feeAllotCostFlag = false,
   });
   final _DetailRow row;
   final int index;
@@ -3775,6 +4272,9 @@ class _DetailItem extends StatefulWidget {
 
   /// 数量失焦回调：父页面在焦点落空时将焦点恢复到扫描框
   final VoidCallback? onQtyBlur;
+
+  /// 是否展示费用分摊信息（系统参数 cgFeeAllotCostFlag=1）
+  final bool feeAllotCostFlag;
 
   @override
   State<_DetailItem> createState() => _DetailItemState();
@@ -3883,18 +4383,23 @@ class _DetailItemState extends State<_DetailItem> {
           initialPrice: double.tryParse(_priceCtrl.text) ?? 0,
           initialQty: double.tryParse(_qtyCtrl.text) ?? 0,
           initialGiftQty: double.tryParse(_giftQtyCtrl.text) ?? 0,
-          initialSellprice: double.tryParse(
+          initialSellprice:
+              double.tryParse(
                 raw['sellprice']?.toString() ??
                     raw['retailprice']?.toString() ??
                     raw['saleprice']?.toString() ??
                     '',
               ) ??
               0,
-          initialAmt: widget.row.amt ??
+          initialAmt:
+              widget.row.amt ??
               MathUtils.formatDecimalNum(
-                  3,
-                  MathUtils.mul(
-                      double.tryParse(_qtyCtrl.text) ?? 0, double.tryParse(_priceCtrl.text) ?? 0)),
+                3,
+                MathUtils.mul(
+                  double.tryParse(_qtyCtrl.text) ?? 0,
+                  double.tryParse(_priceCtrl.text) ?? 0,
+                ),
+              ),
           initialBatch: _batchCtrl.text,
           initialBirthdate: raw['birthdate']?.toString() ?? '',
           initialValiddate: raw['validdate']?.toString() ?? '',
@@ -3922,8 +4427,9 @@ class _DetailItemState extends State<_DetailItem> {
         widget.row.rawData!['stockqty'] = widget.row.stockqty;
       }
       // 金额：优先取弹窗返回值，否则 qty * price
-      widget.row.amt =
-          newAmt != 0 ? newAmt : MathUtils.formatDecimalNum(3, MathUtils.mul(qty, price));
+      widget.row.amt = newAmt != 0
+          ? newAmt
+          : MathUtils.formatDecimalNum(3, MathUtils.mul(qty, price));
       if (widget.row.rawData != null) {
         widget.row.rawData!['amt'] = widget.row.amt;
         widget.row.rawData!['sellprice'] = result['sellprice'];
@@ -3940,6 +4446,7 @@ class _DetailItemState extends State<_DetailItem> {
         applyProductName(widget.row.rawData, result, nameController: widget.row.nameController);
       }
       _notifyChange();
+      widget.onChanged?.call();
       setState(() {});
     }
   }
@@ -4005,9 +4512,10 @@ class _DetailItemState extends State<_DetailItem> {
                               child: Text(
                                 _formatProductName(productname, size, unit),
                                 style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF111827)),
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF111827),
+                                ),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -4016,20 +4524,25 @@ class _DetailItemState extends State<_DetailItem> {
                         ),
                         if (code.isNotEmpty) ...[
                           const SizedBox(height: 2),
-                          Text(code,
-                              style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                          Text(
+                            code,
+                            style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+                          ),
                         ],
                         const SizedBox(height: 2),
-                        Text('零售价：¥$retailPrice',
-                            style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                        Text(
+                          '零售价：¥$retailPrice',
+                          style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+                        ),
                         const SizedBox(height: 2),
                         Text(
                           batchno.isNotEmpty ? '批次：$batchno' : '无批次',
                           style: TextStyle(
-                              fontSize: 11,
-                              color: batchno.isNotEmpty
-                                  ? const Color(0xFF9CA3AF)
-                                  : const Color(0xFF006EFF)),
+                            fontSize: 11,
+                            color: batchno.isNotEmpty
+                                ? const Color(0xFF9CA3AF)
+                                : const Color(0xFF006EFF),
+                          ),
                         ),
                       ],
                     ),
@@ -4066,9 +4579,11 @@ class _DetailItemState extends State<_DetailItem> {
                                   contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 8),
                                   border: OutlineInputBorder(),
                                   enabledBorder: OutlineInputBorder(
-                                      borderSide: BorderSide(color: Color(0xFFE5E7EB))),
+                                    borderSide: BorderSide(color: Color(0xFFE5E7EB)),
+                                  ),
                                   focusedBorder: OutlineInputBorder(
-                                      borderSide: BorderSide(color: Color(0xFF006EFF))),
+                                    borderSide: BorderSide(color: Color(0xFF006EFF)),
+                                  ),
                                 ),
                                 onChanged: (_) => _notifyChange(),
                                 onSubmitted: (_) {
@@ -4101,9 +4616,11 @@ class _DetailItemState extends State<_DetailItem> {
                                   contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 8),
                                   border: OutlineInputBorder(),
                                   enabledBorder: OutlineInputBorder(
-                                      borderSide: BorderSide(color: Color(0xFFE5E7EB))),
+                                    borderSide: BorderSide(color: Color(0xFFE5E7EB)),
+                                  ),
                                   focusedBorder: OutlineInputBorder(
-                                      borderSide: BorderSide(color: Color(0xFF006EFF))),
+                                    borderSide: BorderSide(color: Color(0xFF006EFF)),
+                                  ),
                                 ),
                                 onChanged: (_) => _notifyChange(),
                                 onSubmitted: (_) {
@@ -4136,9 +4653,11 @@ class _DetailItemState extends State<_DetailItem> {
                                   contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 8),
                                   border: OutlineInputBorder(),
                                   enabledBorder: OutlineInputBorder(
-                                      borderSide: BorderSide(color: Color(0xFFE5E7EB))),
+                                    borderSide: BorderSide(color: Color(0xFFE5E7EB)),
+                                  ),
                                   focusedBorder: OutlineInputBorder(
-                                      borderSide: BorderSide(color: Color(0xFF006EFF))),
+                                    borderSide: BorderSide(color: Color(0xFF006EFF)),
+                                  ),
                                 ),
                                 onChanged: (_) => _notifyChange(),
                                 onSubmitted: (_) {
@@ -4152,8 +4671,10 @@ class _DetailItemState extends State<_DetailItem> {
                       ),
                       // 小计行（实时更新）
                       ListenableBuilder(
-                        listenable: Listenable.merge(
-                            [widget.row.qtyController, widget.row.priceController]),
+                        listenable: Listenable.merge([
+                          widget.row.qtyController,
+                          widget.row.priceController,
+                        ]),
                         builder: (_, __) {
                           final q = double.tryParse(widget.row.qtyController.text) ?? 0;
                           final p = double.tryParse(widget.row.priceController.text) ?? 0;
@@ -4162,11 +4683,22 @@ class _DetailItemState extends State<_DetailItem> {
                               : MathUtils.formatDecimal(3, MathUtils.mul(q, p));
                           return Padding(
                             padding: const EdgeInsets.only(top: 4),
-                            child: Text('小计：¥$a',
-                                style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                            child: Text(
+                              '小计：¥$a',
+                              style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+                            ),
                           );
                         },
                       ),
+                      // 分摊信息（系统参数 cgFeeAllotCostFlag=1 时展示）
+                      if (widget.feeAllotCostFlag)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            '分摊费用：¥${widget.row.feeAllotAmt.toStringAsFixed(2)}  分摊单价：¥${widget.row.feeAllotPrice.toStringAsFixed(4)}',
+                            style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -4174,6 +4706,474 @@ class _DetailItemState extends State<_DetailItem> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+// =================== 采购费用明细弹窗 ===================
+/// 采购费用明细弹窗（对齐 PC 采购费用明细 tab / 小程序 feeEdit.vue）
+class _FeeDetailSheet extends StatefulWidget {
+  const _FeeDetailSheet({required this.initialRows, this.readOnly = false});
+
+  /// 初始费用明细（所有权归本弹窗，销毁时统一释放）
+  final List<_FeeRow> initialRows;
+
+  /// 是否只读（已审核/无操作权限时仅查看，隐藏新增/删除/保存）
+  final bool readOnly;
+
+  @override
+  State<_FeeDetailSheet> createState() => _FeeDetailSheetState();
+}
+
+class _FeeDetailSheetState extends State<_FeeDetailSheet> {
+  late final List<_FeeRow> _rows;
+
+  @override
+  void initState() {
+    super.initState();
+    _rows = widget.initialRows;
+    if (_rows.isEmpty && !widget.readOnly) _rows.add(_FeeRow());
+  }
+
+  @override
+  void dispose() {
+    for (final row in _rows) {
+      row.dispose();
+    }
+    super.dispose();
+  }
+
+  /// 费用合计（两位小数）
+  String get _totalText {
+    double sum = 0;
+    for (final row in _rows) {
+      sum = MathUtils.add(sum, row.amtValue);
+    }
+    return MathUtils.roundTo(sum).toStringAsFixed(2);
+  }
+
+  /// 金额格式化：统一保留两位小数
+  static String _formatAmt(String text) {
+    final v = double.tryParse(text.trim()) ?? 0;
+    return v.toStringAsFixed(2);
+  }
+
+  void _addRow() {
+    if (widget.readOnly) return;
+    setState(() => _rows.add(_FeeRow()));
+  }
+
+  void _removeRow(int index) {
+    if (widget.readOnly) return;
+    setState(() {
+      _rows[index].dispose();
+      _rows.removeAt(index);
+      // 删空后保留一条空行，便于继续录入
+      if (_rows.isEmpty) _rows.add(_FeeRow());
+    });
+  }
+
+  /// 选择费用项目（对齐 PC bi/feeitem/getList）
+  Future<void> _pickFeeitem(int index) async {
+    if (widget.readOnly) return;
+    final row = _rows[index];
+    final result = await CommonSelectSheet.show(
+      context,
+      title: '选择费用项目',
+      searchHint: '输入费用项目编码/名称',
+      fetchData: (search, page) =>
+          request(HttpApi.feeitemGetList, {
+            'cond': search,
+            'is_page': 1,
+            'page': page,
+            'pagesize': 20,
+          }).then((r) {
+            final data = r['data'];
+            return data is Map<String, dynamic> ? data : null;
+          }),
+      idField: 'itemid',
+      nameField: 'itemname',
+      initialSelectedId: row.feeitem.isEmpty ? null : row.feeitem,
+      showAll: true,
+    );
+    if (result != null && mounted) {
+      setState(() {
+        row.feeitem = result['itemid']?.toString() ?? '';
+        row.feename = result['itemname']?.toString() ?? '';
+      });
+    }
+  }
+
+  /// 金额失焦：格式化为两位小数
+  void _formatRowAmt(_FeeRow row) {
+    // 弹窗关闭/行已删除时失焦回调可能延迟触发，需防御
+    if (!mounted || !_rows.contains(row)) return;
+    final text = _formatAmt(row.amtController.text);
+    if (text != row.amtController.text) {
+      row.amtController.text = text;
+    }
+    setState(() {});
+  }
+
+  void _save() {
+    for (var i = 0; i < _rows.length; i++) {
+      final row = _rows[i];
+      final amtText = row.amtController.text.trim();
+      if (amtText.isNotEmpty && double.tryParse(amtText) == null) {
+        Toast.show('第${i + 1}行请输入正确的费用金额');
+        return;
+      }
+      // 未选费用项目的行会在提交时被过滤丢弃，已录金额/备注时需拦截提示
+      if (row.feeitem.isEmpty && (row.amtValue != 0 || row.remark.isNotEmpty)) {
+        Toast.show('第${i + 1}行请选择费用项目');
+        return;
+      }
+    }
+    // 金额统一保留两位小数后回传（回传副本，弹窗销毁时释放原始行）
+    final result = _rows
+        .map(
+          (r) => _FeeRow()
+            ..feeitem = r.feeitem
+            ..feename = r.feename
+            ..amtController.text = _formatAmt(r.amtController.text)
+            ..remarkController.text = r.remarkController.text,
+        )
+        .toList();
+    Navigator.pop(context, result);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maxHeight = MediaQuery.of(context).size.height * 0.75;
+    return Container(
+      height: maxHeight,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
+      ),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: Color(0xFFE5E7EB))),
+            ),
+            child: Row(
+              children: [
+                const Text('采购费用明细', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                const Spacer(),
+                if (!widget.readOnly) ...[
+                  GestureDetector(
+                    onTap: _addRow,
+                    behavior: HitTestBehavior.opaque,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF5FF),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Text(
+                        '新增',
+                        style: TextStyle(fontSize: 13, color: Color(0xFF006EFF)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                ],
+                GestureDetector(
+                  onTap: () => Navigator.pop(context),
+                  behavior: HitTestBehavior.opaque,
+                  child: const Icon(Icons.close, size: 20, color: Color(0xFF6B7280)),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _rows.isEmpty
+                ? const Center(
+                    child: Text('暂无费用明细', style: TextStyle(fontSize: 13, color: Color(0xFF9CA3AF))),
+                  )
+                : ListView.builder(
+                    // 列表性能优化：设置 cacheExtent 提前渲染，减少滑动手抖动
+                    cacheExtent: 800,
+                    padding: const EdgeInsets.all(12),
+                    itemCount: _rows.length,
+                    itemBuilder: (context, index) => RepaintBoundary(
+                      child: _FeeRowItem(
+                        key: ValueKey<_FeeRow>(_rows[index]),
+                        index: index,
+                        row: _rows[index],
+                        readOnly: widget.readOnly,
+                        onPickFeeitem: () => _pickFeeitem(index),
+                        onDelete: () => _removeRow(index),
+                        onAmtBlur: () => _formatRowAmt(_rows[index]),
+                        onAmtChanged: () => setState(() {}),
+                      ),
+                    ),
+                  ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: Color(0xFFE5E7EB))),
+            ),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text('费用明细', style: TextStyle(fontSize: 13, color: Color(0xFF6B7280))),
+                ),
+                Text(
+                  '合计：¥$_totalText',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF111827),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Row(
+                children: [
+                  if (widget.readOnly)
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => Navigator.pop(context),
+                        behavior: HitTestBehavior.opaque,
+                        child: Container(
+                          height: 44,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF006EFF),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            '关闭',
+                            style: TextStyle(fontSize: 15, color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    )
+                  else ...[
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => Navigator.pop(context),
+                        behavior: HitTestBehavior.opaque,
+                        child: Container(
+                          height: 44,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            border: Border.all(color: const Color(0xFFE5E7EB)),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            '取消',
+                            style: TextStyle(fontSize: 15, color: Color(0xFF374151)),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: _save,
+                        behavior: HitTestBehavior.opaque,
+                        child: Container(
+                          height: 44,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF006EFF),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            '保存',
+                            style: TextStyle(fontSize: 15, color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 费用明细行独立 Widget（列表复用，避免 build 内联构建）
+class _FeeRowItem extends StatelessWidget {
+  const _FeeRowItem({
+    super.key,
+    required this.index,
+    required this.row,
+    required this.onPickFeeitem,
+    required this.onDelete,
+    required this.onAmtBlur,
+    required this.onAmtChanged,
+    this.readOnly = false,
+  });
+
+  final int index;
+  final _FeeRow row;
+  final VoidCallback onPickFeeitem;
+  final VoidCallback onDelete;
+  final VoidCallback onAmtBlur;
+  final VoidCallback onAmtChanged;
+
+  /// 是否只读（隐藏删除与选择交互，输入框置只读）
+  final bool readOnly;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(10),
+      // 用边框代替 BoxShadow，避免低端设备高斯模糊开销
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              RowIndexBadge(index: index + 1),
+              const SizedBox(width: 8),
+              Expanded(
+                child: GestureDetector(
+                  onTap: readOnly ? null : onPickFeeitem,
+                  behavior: HitTestBehavior.opaque,
+                  child: Container(
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    alignment: Alignment.centerLeft,
+                    decoration: BoxDecoration(
+                      border: Border.all(color: const Color(0xFFE5E7EB)),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            row.feeitem.isNotEmpty ? '[${row.feeitem}]${row.feename}' : '请选择费用项目',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: row.feeitem.isNotEmpty
+                                  ? const Color(0xFF111827)
+                                  : const Color(0xFF9CA3AF),
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (!readOnly)
+                          const Icon(Icons.chevron_right, size: 18, color: Color(0xFF9CA3AF)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (!readOnly) ...[
+                const SizedBox(width: 8),
+                GestureDetector(
+                  onTap: onDelete,
+                  behavior: HitTestBehavior.opaque,
+                  child: const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: Icon(Icons.delete_outline, size: 20, color: Color(0xFFEF4444)),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const SizedBox(
+                width: 64,
+                child: Text('费用金额', style: TextStyle(fontSize: 13, color: Color(0xFF374151))),
+              ),
+              Expanded(
+                // 失焦时格式化金额为两位小数
+                child: Focus(
+                  onFocusChange: (hasFocus) {
+                    if (!hasFocus) {
+                      onAmtBlur();
+                    }
+                  },
+                  child: SizedBox(
+                    height: 36,
+                    child: TextField(
+                      controller: row.amtController,
+                      readOnly: readOnly,
+                      enabled: !readOnly,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(fontSize: 13, color: Color(0xFF111827)),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+                      ],
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                        border: OutlineInputBorder(),
+                        enabledBorder: OutlineInputBorder(
+                          borderSide: BorderSide(color: Color(0xFFE5E7EB)),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderSide: BorderSide(color: Color(0xFF006EFF)),
+                        ),
+                      ),
+                      onChanged: (_) => onAmtChanged(),
+                      onSubmitted: (_) => onAmtBlur(),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const SizedBox(
+                width: 64,
+                child: Text('备注', style: TextStyle(fontSize: 13, color: Color(0xFF374151))),
+              ),
+              Expanded(
+                child: SizedBox(
+                  height: 36,
+                  child: TextField(
+                    controller: row.remarkController,
+                    readOnly: readOnly,
+                    enabled: !readOnly,
+                    style: const TextStyle(fontSize: 13, color: Color(0xFF111827)),
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      hintText: '请输入备注',
+                      contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                      border: OutlineInputBorder(),
+                      enabledBorder: OutlineInputBorder(
+                        borderSide: BorderSide(color: Color(0xFFE5E7EB)),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderSide: BorderSide(color: Color(0xFF006EFF)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -4196,6 +5196,7 @@ class _ProDetailSheet extends StatefulWidget {
     this.bsid,
     this.counterid,
     this.billtype = 1,
+    this.autoFocusQty = false,
   });
   final Map<String, dynamic> productData;
   final double initialPrice;
@@ -4216,6 +5217,9 @@ class _ProDetailSheet extends StatefulWidget {
 
   /// 单据类型：3 特价入库时切换单位/规格优先取促销进价
   final int billtype;
+
+  /// 扫码弹窗模式：打开时自动聚焦数量输入框并全选文本（手动点行编辑时保持原行为）
+  final bool autoFocusQty;
 
   @override
   State<_ProDetailSheet> createState() => _ProDetailSheetState();
@@ -4238,6 +5242,9 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
 
   /// 金额焦点：失焦时归一化金额精度并反算进价（对齐 Vue @blur 触发 writeData key==amt）
   final FocusNode _amtFocusNode = FocusNode();
+
+  /// 数量焦点：扫码弹窗模式下手动请求焦点，保证 iOS/Android 均可靠唤起键盘
+  final FocusNode _qtyFocusNode = FocusNode();
 
   // 仅在确认选择批次后回传库存；取消或未选择批次时保留原行库存。
   double? _batchStockqty;
@@ -4300,7 +5307,8 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     );
     _giftCtrl = TextEditingController(text: widget.initialGiftQty.toStringAsFixed(0));
     // 零售价初始值：productData 的 sellprice/retailprice/saleprice
-    final spVal = double.tryParse(
+    final spVal =
+        double.tryParse(
           widget.productData['sellprice']?.toString() ??
               widget.productData['retailprice']?.toString() ??
               widget.productData['saleprice']?.toString() ??
@@ -4333,6 +5341,15 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     _priceFocusNode.addListener(_onPriceFocusChanged);
     _sellpriceFocusNode.addListener(_onSellpriceFocusChanged);
     _syncSellamt();
+    // 扫码弹窗模式：延迟到弹窗入场动画（约250ms）结束后再请求焦点，
+    // 避免动画期间焦点被路由切换吞掉；聚焦后全选默认数量，便于直接覆盖输入
+    if (widget.autoFocusQty) {
+      Future.delayed(const Duration(milliseconds: 350), () {
+        if (!mounted) return;
+        _qtyFocusNode.requestFocus();
+        _qtyCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _qtyCtrl.text.length);
+      });
+    }
   }
 
   @override
@@ -4349,6 +5366,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     _priceFocusNode.dispose();
     _sellpriceFocusNode.dispose();
     _amtFocusNode.dispose();
+    _qtyFocusNode.dispose();
     super.dispose();
   }
 
@@ -4496,8 +5514,10 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                         children: List.generate(
                           20,
                           (i) => Center(
-                            child: Text('${2020 + i}年',
-                                style: const TextStyle(fontSize: 16, color: Color(0xFF333333))),
+                            child: Text(
+                              '${2020 + i}年',
+                              style: const TextStyle(fontSize: 16, color: Color(0xFF333333)),
+                            ),
                           ),
                         ),
                       ),
@@ -4514,8 +5534,10 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                         children: List.generate(
                           12,
                           (i) => Center(
-                            child: Text('${i + 1}月',
-                                style: const TextStyle(fontSize: 16, color: Color(0xFF333333))),
+                            child: Text(
+                              '${i + 1}月',
+                              style: const TextStyle(fontSize: 16, color: Color(0xFF333333)),
+                            ),
                           ),
                         ),
                       ),
@@ -4528,14 +5550,19 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                         itemExtent: 36,
                         onSelectedItemChanged: (i) {
                           final maxDay = DateTime(tempDate.year, tempDate.month + 1, 0).day;
-                          tempDate =
-                              DateTime(tempDate.year, tempDate.month, (i + 1).clamp(1, maxDay));
+                          tempDate = DateTime(
+                            tempDate.year,
+                            tempDate.month,
+                            (i + 1).clamp(1, maxDay),
+                          );
                         },
                         children: List.generate(
                           31,
                           (i) => Center(
-                            child: Text('${i + 1}日',
-                                style: const TextStyle(fontSize: 16, color: Color(0xFF333333))),
+                            child: Text(
+                              '${i + 1}日',
+                              style: const TextStyle(fontSize: 16, color: Color(0xFF333333)),
+                            ),
                           ),
                         ),
                       ),
@@ -4575,7 +5602,8 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     final data = widget.productData;
     final String name = data['productname']?.toString() ?? data['name']?.toString() ?? '';
     final String barcode = data['barcode']?.toString() ?? '';
-    final double spVal = double.tryParse(
+    final double spVal =
+        double.tryParse(
           data['saleprice']?.toString() ??
               data['retailprice']?.toString() ??
               data['sellprice']?.toString() ??
@@ -4586,8 +5614,9 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     final String shelves = data['shelves']?.toString() ?? '';
     // 原进价（采购价优先，为空或为 0 时回退档案进价，对齐选择页取值规则）
     final double origCgprice = double.tryParse(data['cgprice']?.toString() ?? '') ?? 0;
-    final String origPrice =
-        origCgprice != 0 ? data['cgprice'].toString() : (data['price']?.toString() ?? '0');
+    final String origPrice = origCgprice != 0
+        ? data['cgprice'].toString()
+        : (data['price']?.toString() ?? '0');
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.88),
@@ -4615,7 +5644,10 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                   const Text(
                     '商品详情',
                     style: TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.w600, color: Color(0xFF111827)),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF111827),
+                    ),
                   ),
                   const Spacer(),
                   GestureDetector(
@@ -4657,25 +5689,33 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                           ),
                           if (barcode.isNotEmpty) ...[
                             const SizedBox(height: 4),
-                            Text(barcode,
-                                style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280))),
+                            Text(
+                              barcode,
+                              style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
+                            ),
                           ],
                           const SizedBox(height: 4),
                           Row(
                             children: [
-                              Text('零售价：¥$saleprice',
-                                  style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280))),
+                              Text(
+                                '零售价：¥$saleprice',
+                                style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
+                              ),
                               if (shelves.isNotEmpty) ...[
                                 const SizedBox(width: 16),
-                                Text('货架号：$shelves',
-                                    style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280))),
+                                Text(
+                                  '货架号：$shelves',
+                                  style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
+                                ),
                               ],
                             ],
                           ),
                           if (_currentSize.isNotEmpty) ...[
                             const SizedBox(height: 4),
-                            Text('规格：$_currentSize',
-                                style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280))),
+                            Text(
+                              '规格：$_currentSize',
+                              style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
+                            ),
                           ],
                         ],
                       ),
@@ -4691,21 +5731,28 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                     _buildSizeSelectField(),
                     _buildDivider(),
                     _buildFormField(
-                        label: '采购进价',
-                        controller: _priceCtrl,
-                        isDecimal: true,
-                        focusNode: _priceFocusNode),
+                      label: '采购进价',
+                      controller: _priceCtrl,
+                      isDecimal: true,
+                      focusNode: _priceFocusNode,
+                    ),
                     _buildDivider(),
-                    _buildFormField(label: '入库数量', controller: _qtyCtrl, isDecimal: true),
+                    _buildFormField(
+                      label: '入库数量',
+                      controller: _qtyCtrl,
+                      isDecimal: true,
+                      focusNode: _qtyFocusNode,
+                    ),
                     _buildDivider(),
                     _buildFormField(label: '赠送数量', controller: _giftCtrl),
                     _buildDivider(),
                     // 零售价（对齐 Vue edit.vue sellprice，变化时联动重算金额）
                     _buildFormField(
-                        label: '零售价',
-                        controller: _sellpriceCtrl,
-                        isDecimal: true,
-                        focusNode: _sellpriceFocusNode),
+                      label: '零售价',
+                      controller: _sellpriceCtrl,
+                      isDecimal: true,
+                      focusNode: _sellpriceFocusNode,
+                    ),
                     _buildDivider(),
                     // 金额（对齐 Vue edit.vue amt，编辑后回车反算进价）
                     _buildFormField(
@@ -4726,10 +5773,11 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                     _buildDateField(label: '有效日期', ctrl: _validdateCtrl),
                     _buildDivider(),
                     _buildFormField(
-                        label: '备注',
-                        controller: _remarkCtrl,
-                        keyboardType: TextInputType.text,
-                        maxLines: 2),
+                      label: '备注',
+                      controller: _remarkCtrl,
+                      keyboardType: TextInputType.text,
+                      maxLines: 2,
+                    ),
                   ],
                 ),
               ),
@@ -4767,15 +5815,25 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                         _applyAmtToPrice();
                         Navigator.pop(context, {
                           'price': MathUtils.formatDecimalNum(
-                              2, double.tryParse(_priceCtrl.text) ?? 0.0),
-                          'qty':
-                              MathUtils.formatDecimalNum(1, double.tryParse(_qtyCtrl.text) ?? 0.0),
-                          'giftqty':
-                              MathUtils.formatDecimalNum(1, double.tryParse(_giftCtrl.text) ?? 0.0),
+                            2,
+                            double.tryParse(_priceCtrl.text) ?? 0.0,
+                          ),
+                          'qty': MathUtils.formatDecimalNum(
+                            1,
+                            double.tryParse(_qtyCtrl.text) ?? 0.0,
+                          ),
+                          'giftqty': MathUtils.formatDecimalNum(
+                            1,
+                            double.tryParse(_giftCtrl.text) ?? 0.0,
+                          ),
                           'sellprice': MathUtils.formatDecimalNum(
-                              2, double.tryParse(_sellpriceCtrl.text) ?? 0.0),
-                          'amt':
-                              MathUtils.formatDecimalNum(3, double.tryParse(_amtCtrl.text) ?? 0.0),
+                            2,
+                            double.tryParse(_sellpriceCtrl.text) ?? 0.0,
+                          ),
+                          'amt': MathUtils.formatDecimalNum(
+                            3,
+                            double.tryParse(_amtCtrl.text) ?? 0.0,
+                          ),
                           'sellamt': _sellamt,
                           'batchno': _batchCtrl.text.trim(),
                           if (_batchStockqty != null) 'stockqty': _batchStockqty,
@@ -4797,8 +5855,10 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                         elevation: 0,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                       ),
-                      child: const Text('确定',
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                      child: const Text(
+                        '确定',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                      ),
                     ),
                   ),
                 ],
@@ -4826,19 +5886,26 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
         children: [
           SizedBox(
             width: 80,
-            child: Text(label,
-                style: const TextStyle(
-                    fontSize: 14, color: Color(0xFF374151), fontWeight: FontWeight.w500)),
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 14,
+                color: Color(0xFF374151),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ),
           Expanded(
             child: TextField(
               controller: controller,
               focusNode: focusNode,
               maxLines: maxLines,
-              keyboardType:
-                  isDecimal ? const TextInputType.numberWithOptions(decimal: true) : keyboardType,
-              inputFormatters:
-                  isDecimal ? [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))] : null,
+              keyboardType: isDecimal
+                  ? const TextInputType.numberWithOptions(decimal: true)
+                  : keyboardType,
+              inputFormatters: isDecimal
+                  ? [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))]
+                  : null,
               textAlign: TextAlign.right,
               style: const TextStyle(fontSize: 14, color: Color(0xFF111827)),
               onSubmitted: onSubmitted,
@@ -4855,8 +5922,11 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
     );
   }
 
-  Widget _buildDateField(
-      {required String label, required TextEditingController ctrl, bool isBirthdate = false}) {
+  Widget _buildDateField({
+    required String label,
+    required TextEditingController ctrl,
+    bool isBirthdate = false,
+  }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: GestureDetector(
@@ -4867,9 +5937,14 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
           children: [
             SizedBox(
               width: 80,
-              child: Text(label,
-                  style: const TextStyle(
-                      fontSize: 14, color: Color(0xFF374151), fontWeight: FontWeight.w500)),
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: Color(0xFF374151),
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
             ),
             Expanded(
               child: Text(
@@ -4880,14 +5955,17 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                   color: _noBatchInput
                       ? const Color(0xFF6B7280)
                       : ctrl.text.isNotEmpty
-                          ? const Color(0xFF111827)
-                          : const Color(0xFFD1D5DB),
+                      ? const Color(0xFF111827)
+                      : const Color(0xFFD1D5DB),
                 ),
               ),
             ),
             const SizedBox(width: 4),
-            Icon(Icons.chevron_right,
-                size: 16, color: _noBatchInput ? const Color(0xFFE5E7EB) : const Color(0xFFD1D5DB)),
+            Icon(
+              Icons.chevron_right,
+              size: 16,
+              color: _noBatchInput ? const Color(0xFFE5E7EB) : const Color(0xFFD1D5DB),
+            ),
           ],
         ),
       ),
@@ -4926,9 +6004,10 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
         children: [
           const SizedBox(
             width: 80,
-            child: Text('商品批次',
-                style:
-                    TextStyle(fontSize: 14, color: Color(0xFF374151), fontWeight: FontWeight.w500)),
+            child: Text(
+              '商品批次',
+              style: TextStyle(fontSize: 14, color: Color(0xFF374151), fontWeight: FontWeight.w500),
+            ),
           ),
           Expanded(
             child: TextField(
@@ -4953,7 +6032,8 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
             onTap: _noBatchInput
                 ? null
                 : () async {
-                    final productid = widget.productData['productid']?.toString() ??
+                    final productid =
+                        widget.productData['productid']?.toString() ??
                         widget.productData['prodid']?.toString() ??
                         '';
                     if (productid.isEmpty) {
@@ -4977,7 +6057,9 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                       setState(() {
                         _batchCtrl.text = result['batchno']?.toString() ?? '';
                         _batchStockqty = MathUtils.formatDecimalNum(
-                            1, double.tryParse(result['stockqty']?.toString() ?? '') ?? 0);
+                          1,
+                          double.tryParse(result['stockqty']?.toString() ?? '') ?? 0,
+                        );
                         // 选择批次后自动带出生产日期和有效期（对齐 web handleBatchConfirm）
                         final birthdate = _formatBatchDate(result['birthdate']);
                         _birthdateCtrl.text = birthdate;
@@ -4986,8 +6068,11 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                       });
                     }
                   },
-            child: Icon(Icons.chevron_right,
-                size: 20, color: _noBatchInput ? const Color(0xFFE5E7EB) : const Color(0xFFD1D5DB)),
+            child: Icon(
+              Icons.chevron_right,
+              size: 20,
+              color: _noBatchInput ? const Color(0xFFE5E7EB) : const Color(0xFFD1D5DB),
+            ),
           ),
         ],
       ),
@@ -5002,14 +6087,21 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
         children: [
           SizedBox(
             width: 80,
-            child: Text(label,
-                style: const TextStyle(
-                    fontSize: 14, color: Color(0xFF374151), fontWeight: FontWeight.w500)),
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 14,
+                color: Color(0xFF374151),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ),
           Expanded(
-            child: Text(value,
-                textAlign: TextAlign.right,
-                style: const TextStyle(fontSize: 14, color: Color(0xFF111827))),
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: const TextStyle(fontSize: 14, color: Color(0xFF111827)),
+            ),
           ),
         ],
       ),
@@ -5028,9 +6120,14 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
           children: [
             const SizedBox(
               width: 80,
-              child: Text('单位',
-                  style: TextStyle(
-                      fontSize: 14, color: Color(0xFF374151), fontWeight: FontWeight.w500)),
+              child: Text(
+                '单位',
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Color(0xFF374151),
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
             ),
             Expanded(
               child: Text(
@@ -5038,8 +6135,9 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                 textAlign: TextAlign.right,
                 style: TextStyle(
                   fontSize: 14,
-                  color:
-                      _currentUnit.isNotEmpty ? const Color(0xFF111827) : const Color(0xFFD1D5DB),
+                  color: _currentUnit.isNotEmpty
+                      ? const Color(0xFF111827)
+                      : const Color(0xFFD1D5DB),
                 ),
               ),
             ),
@@ -5065,9 +6163,14 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
           children: [
             const SizedBox(
               width: 80,
-              child: Text('规格',
-                  style: TextStyle(
-                      fontSize: 14, color: Color(0xFF374151), fontWeight: FontWeight.w500)),
+              child: Text(
+                '规格',
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Color(0xFF374151),
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
             ),
             Expanded(
               child: Text(
@@ -5075,8 +6178,9 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                 textAlign: TextAlign.right,
                 style: TextStyle(
                   fontSize: 14,
-                  color:
-                      _currentSize.isNotEmpty ? const Color(0xFF111827) : const Color(0xFFD1D5DB),
+                  color: _currentSize.isNotEmpty
+                      ? const Color(0xFF111827)
+                      : const Color(0xFFD1D5DB),
                 ),
               ),
             ),
@@ -5117,9 +6221,11 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
       final result = await request(HttpApi.productGetExtendList, params);
       if (!mounted) return;
       final responseData = result['data'];
-      final rawList = (responseData is Map<String, dynamic>
-              ? (type == 'size' ? responseData['sizelist'] : responseData['packlist'])
-              : null) as List? ??
+      final rawList =
+          (responseData is Map<String, dynamic>
+                  ? (type == 'size' ? responseData['sizelist'] : responseData['packlist'])
+                  : null)
+              as List? ??
           [];
       if (rawList.isEmpty) {
         Toast.show('无可选${type == 'unit' ? '单位' : '规格'}');
@@ -5142,9 +6248,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
       final selected = await showModalBottomSheet<Map<String, dynamic>>(
         context: context,
         builder: (ctx) => Container(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(ctx).size.height * 0.6,
-          ),
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.6),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -5155,8 +6259,10 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                 ),
                 child: Row(
                   children: [
-                    Text('选择${type == 'unit' ? '单位' : '规格'}',
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                    Text(
+                      '选择${type == 'unit' ? '单位' : '规格'}',
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                    ),
                     const Spacer(),
                     GestureDetector(
                       onTap: () => Navigator.pop(ctx),
@@ -5172,10 +6278,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
                   itemBuilder: (ctx, i) {
                     final opt = list[i];
                     final optName = opt['_name']?.toString() ?? '';
-                    return ListTile(
-                      title: Text(optName),
-                      onTap: () => Navigator.pop(ctx, opt),
-                    );
+                    return ListTile(title: Text(optName), onTap: () => Navigator.pop(ctx, opt));
                   },
                 ),
               ),
@@ -5235,7 +6338,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
           'mprice1',
           'mprice2',
           'mprice3',
-          'psprice'
+          'psprice',
         ]) {
           final v = result[key]?.toString();
           if (v != null) data[key] = v;
@@ -5291,7 +6394,7 @@ class _ProDetailSheetState extends State<_ProDetailSheet> {
           'mprice1',
           'mprice2',
           'mprice3',
-          'psprice'
+          'psprice',
         ]) {
           final v = result[key]?.toString();
           if (v != null) data[key] = v;
@@ -5382,55 +6485,71 @@ class _ApprovalDialogState extends State<_ApprovalDialog> {
             Row(
               children: [
                 const Text.rich(
-                  TextSpan(children: [
-                    TextSpan(text: '*', style: TextStyle(color: Color(0xFFEF4444))),
-                    TextSpan(text: '审批意见：'),
-                  ]),
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: '*',
+                        style: TextStyle(color: Color(0xFFEF4444)),
+                      ),
+                      TextSpan(text: '审批意见：'),
+                    ],
+                  ),
                   style: TextStyle(fontSize: 14, color: Color(0xFF333333)),
                 ),
                 const SizedBox(width: 16),
                 GestureDetector(
                   onTap: () => setState(() => _flag = 1),
-                  child: Row(children: [
-                    _buildRadio(1),
-                    const SizedBox(width: 6),
-                    const Text('通过', style: TextStyle(fontSize: 14)),
-                  ]),
+                  child: Row(
+                    children: [
+                      _buildRadio(1),
+                      const SizedBox(width: 6),
+                      const Text('通过', style: TextStyle(fontSize: 14)),
+                    ],
+                  ),
                 ),
                 const SizedBox(width: 24),
                 GestureDetector(
                   onTap: () => setState(() => _flag = 0),
-                  child: Row(children: [
-                    _buildRadio(0),
-                    const SizedBox(width: 6),
-                    const Text('驳回', style: TextStyle(fontSize: 14)),
-                  ]),
+                  child: Row(
+                    children: [
+                      _buildRadio(0),
+                      const SizedBox(width: 6),
+                      const Text('驳回', style: TextStyle(fontSize: 14)),
+                    ],
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 20),
             Text.rich(
-              TextSpan(children: [
-                if (_flag != 1)
-                  const TextSpan(text: '*', style: TextStyle(color: Color(0xFFEF4444))),
-                TextSpan(text: _flag == 1 ? '备注信息：' : '驳回原因：'),
-              ]),
+              TextSpan(
+                children: [
+                  if (_flag != 1)
+                    const TextSpan(
+                      text: '*',
+                      style: TextStyle(color: Color(0xFFEF4444)),
+                    ),
+                  TextSpan(text: _flag == 1 ? '备注信息：' : '驳回原因：'),
+                ],
+              ),
               style: const TextStyle(fontSize: 14, color: Color(0xFF333333)),
             ),
             const SizedBox(height: 8),
-            Stack(children: [
-              TextField(
-                controller: _remarkCtrl,
-                maxLines: 3,
-                maxLength: _maxLength,
-                decoration: InputDecoration(
-                  hintText: _flag == 1 ? '请输入备注信息' : '请输入驳回原因',
-                  hintStyle: const TextStyle(fontSize: 13, color: Color(0xFFBFBFBF)),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                  contentPadding: const EdgeInsets.all(12),
+            Stack(
+              children: [
+                TextField(
+                  controller: _remarkCtrl,
+                  maxLines: 3,
+                  maxLength: _maxLength,
+                  decoration: InputDecoration(
+                    hintText: _flag == 1 ? '请输入备注信息' : '请输入驳回原因',
+                    hintStyle: const TextStyle(fontSize: 13, color: Color(0xFFBFBFBF)),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    contentPadding: const EdgeInsets.all(12),
+                  ),
                 ),
-              ),
-            ]),
+              ],
+            ),
             const SizedBox(height: 20),
             Row(
               children: [
@@ -5493,10 +6612,7 @@ class _ApprovalDialogState extends State<_ApprovalDialog> {
               child: Container(
                 width: 8,
                 height: 8,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white,
-                ),
+                decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
               ),
             )
           : null,
@@ -5506,10 +6622,7 @@ class _ApprovalDialogState extends State<_ApprovalDialog> {
 
 /// 审批日志弹窗（历史记录表格）
 class _ApprovalLogSheet extends StatelessWidget {
-  const _ApprovalLogSheet({
-    required this.reviewBillFlows,
-    required this.scrollController,
-  });
+  const _ApprovalLogSheet({required this.reviewBillFlows, required this.scrollController});
 
   final List<Map<String, dynamic>> reviewBillFlows;
   final ScrollController scrollController;
@@ -5556,7 +6669,8 @@ class _ApprovalLogSheet extends StatelessWidget {
         Expanded(
           child: reviewBillFlows.isEmpty
               ? const Center(
-                  child: Text('暂无审批记录', style: TextStyle(fontSize: 13, color: Color(0xFF999999))))
+                  child: Text('暂无审批记录', style: TextStyle(fontSize: 13, color: Color(0xFF999999))),
+                )
               : ListView.builder(
                   controller: scrollController,
                   itemCount: reviewBillFlows.length,
@@ -5581,26 +6695,29 @@ class _ApprovalLogSheet extends StatelessWidget {
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: Center(
-                                  child: Text('${i + 1}',
-                                      style:
-                                          const TextStyle(fontSize: 11, color: Color(0xFF666666))),
+                                  child: Text(
+                                    '${i + 1}',
+                                    style: const TextStyle(fontSize: 11, color: Color(0xFF666666)),
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 10),
                               Text(
                                 item['username']?.toString() ?? '',
                                 style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w500,
-                                    color: Color(0xFF333333)),
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                  color: Color(0xFF333333),
+                                ),
                               ),
                               const SizedBox(width: 8),
                               Text(
                                 _formatAction(item['reviewsignflag']),
                                 style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w500,
-                                    color: _actionColor(item['reviewsignflag'])),
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                  color: _actionColor(item['reviewsignflag']),
+                                ),
                               ),
                             ],
                           ),
