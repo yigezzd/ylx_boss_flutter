@@ -1,7 +1,10 @@
 name: flutter_deer
 description: 灵犀管店
 
-version: 1.0.3+101
+# 版本规则（Android）：X.Y.Z+B，前三段保持 1.0.3 不变，每次发版只手动递增第四段 build
+# iOS 版本独立维护在 ios/version.txt，只累加第三段（1.0.4 → 1.0.5 …），与 Android 版本互不影响
+# 详见 docs/版本发布规范.md 及 _tools/SOP-代码发布到GitHub.md 第 2.4 节
+version: 1.0.3+102
 # 唯鹿 <a05111993@163.com>
 homepage: https://weilu.blog.csdn.net/
 

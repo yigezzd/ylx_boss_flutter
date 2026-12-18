@@ -34,14 +34,17 @@ workflows:
           } > lib/util/voice_secret.dart
       - name: 构建 iOS Release（不签名）
         script: |
-          VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | sed 's/+/./')
-          flutter build ios --release --no-codesign --dart-define=FULL_VERSION=$VERSION
+          IOS_VERSION=$(tr -d ' \r\n' < ios/version.txt)
+          echo "iOS版本: $IOS_VERSION"
+          flutter build ios --release --no-codesign \
+            --build-name="$IOS_VERSION" \
+            --dart-define=FULL_VERSION=$IOS_VERSION
       - name: 封装为 ipa
         script: |
           mkdir -p Payload
           cp -r build/ios/iphoneos/Runner.app Payload/
-          VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | sed 's/+/./')
-          zip -r "ylx_boss_flutter_${VERSION}.ipa" Payload
+          IOS_VERSION=$(tr -d ' \r\n' < ios/version.txt)
+          zip -r "ylx_boss_flutter_${IOS_VERSION}.ipa" Payload
           ls -lh ylx_boss_flutter_*.ipa
     artifacts:
       - ylx_boss_flutter_*.ipa

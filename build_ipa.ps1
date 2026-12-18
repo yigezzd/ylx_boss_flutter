@@ -10,18 +10,24 @@ param(
 
 Write-Host ">>> iOS 测试辅助脚本（无 Mac 环境）..." -ForegroundColor Cyan
 
-# 从 pubspec.yaml 读取版本号（与 build_apk.ps1 一致的解析逻辑）
-$pubspec = Get-Content "pubspec.yaml" | Select-String "^version:\s*(.+)"
-if ($pubspec) {
-    $rawVersion = $pubspec.Matches[0].Groups[1].Value -replace '[\r\n\s]', ''
-    if ($rawVersion -match "^([^+]+)\+(.+)$") {
-        $fullVersion = "$($Matches[1]).$($Matches[2])"
-    } else {
-        $fullVersion = $rawVersion
-    }
+# 读取 iOS 版本号：独立维护在 ios/version.txt（三段 X.Y.Z，只累加第三段）
+$iosVersionFile = "ios\version.txt"
+if (Test-Path $iosVersionFile) {
+    $fullVersion = (Get-Content $iosVersionFile -Raw).Trim()
 } else {
-    Write-Host ">>> 无法读取版本号，使用默认名称" -ForegroundColor Yellow
-    $fullVersion = "unknown"
+    Write-Host ">>> 未找到 ios\version.txt，回退使用 pubspec.yaml 版本号" -ForegroundColor Yellow
+    $pubspec = Get-Content "pubspec.yaml" | Select-String "^version:\s*(.+)"
+    if ($pubspec) {
+        $rawVersion = $pubspec.Matches[0].Groups[1].Value -replace '[\r\n\s]', ''
+        if ($rawVersion -match "^([^+]+)\+(.+)$") {
+            $fullVersion = "$($Matches[1]).$($Matches[2])"
+        } else {
+            $fullVersion = $rawVersion
+        }
+    } else {
+        Write-Host ">>> 无法读取版本号，使用默认名称" -ForegroundColor Yellow
+        $fullVersion = "unknown"
+    }
 }
 
 # 定位 .ipa 文件

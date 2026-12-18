@@ -148,18 +148,26 @@ jobs:
         env:
           UPDATE_MOCK: ${{ inputs.update_mock }}
         run: |
-          VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | sed 's/+/./')
+          # iOS 版本独立维护在 ios/version.txt（只允许三段 X.Y.Z，每次发版第三段累加）
+          IOS_VERSION=$(tr -d ' \r\n' < ios/version.txt)
+          if ! echo "$IOS_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::ios/version.txt 格式错误（只允许三段 X.Y.Z）：$IOS_VERSION"
+            exit 1
+          fi
+          VERSION="$IOS_VERSION"
           BUILD_NO="${{ inputs.build_number }}"
           if [ -z "$BUILD_NO" ]; then
             BUILD_NO=$(date -u +%Y%m%d%H%M)
           fi
-          echo "分支: ${GITHUB_REF_NAME}  commit: ${SHORT_SHA}  版本: ${VERSION}  build: ${BUILD_NO}  update_mock: ${UPDATE_MOCK:-<未启用>}"
+          echo "分支: ${GITHUB_REF_NAME}  commit: ${SHORT_SHA}  iOS版本: ${VERSION}  build: ${BUILD_NO}  update_mock: ${UPDATE_MOCK:-<未启用>}"
+          echo "IOS_VERSION=${VERSION}" >> $GITHUB_ENV
           # 仅测试用：填了 update_mock 才注入，留空时与正式构建完全一致
           MOCK_ARG=""
           if [ -n "$UPDATE_MOCK" ]; then
             MOCK_ARG="--dart-define=IOS_UPDATE_MOCK=$UPDATE_MOCK"
           fi
           flutter build ipa --release \
+            --build-name="$VERSION" \
             --build-number="$BUILD_NO" \
             --dart-define=FULL_VERSION=$VERSION \
             $MOCK_ARG
@@ -174,6 +182,6 @@ jobs:
       - name: 备份 IPA 产物
         uses: actions/upload-artifact@v4
         with:
-          name: appstore-ipa_${{ env.BRANCH_SAFE }}_${{ env.SHORT_SHA }}
+          name: appstore-ipa_${{ env.IOS_VERSION }}_${{ env.BRANCH_SAFE }}_${{ env.SHORT_SHA }}
           path: build/ios/ipa/*.ipa
           retention-days: 30
